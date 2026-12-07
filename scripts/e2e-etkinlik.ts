@@ -54,6 +54,7 @@ if (!Number.isFinite(dusMin) || !Number.isFinite(dusMax) || dusMin < 0 || dusMax
 }
 
 const SORU = 20
+const SURE_MS = 300_000
 const SIKLAR: Secenek[] = ['A', 'B', 'C', 'D']
 
 // =====================================================================
@@ -276,6 +277,19 @@ async function main(): Promise<void> {
     return code
   }))) return
 
+  await adim('2b. host süreyi ayarlar (lobide); oyuncu ayarlayamaz; sınır dışı reddedilir', async () => {
+    const o = await hataMesaji(() => P[0].api.setEventDuration(gameId, 120))
+    kontrol(o !== null, 'oyuncu süreyi değiştirebildi')
+    for (const kotu of [30, 7200]) {
+      const h = await hataMesaji(() => host.api.setEventDuration(gameId, kotu))
+      kontrol(h !== null, `${kotu} sn kabul edildi`)
+    }
+    await host.api.setEventDuration(gameId, 420)
+    const snap = await host.api.getGameByCode(code)
+    kontrol(snap.game.durationMs === 420_000, `durationMs ${snap.game.durationMs}`)
+    await host.api.setEventDuration(gameId, SURE_MS / 1000) // yarış için 300 sn'ye dön
+  })
+
   await adim(`3. ${n} oyuncu aynı anda katıldı; host ve oyuncular subscribeGame ile görüyor`, async () => {
     olcumAcik = true
     abonelikler.push(host.api.subscribeGame(gameId, (s) => { izle.host = s }))
@@ -391,6 +405,16 @@ async function main(): Promise<void> {
     kontrol(e.players.length === n && e.status === 'finished' && e.totalQuestions === SORU && e.code === code, `${e.players.length} satır, durum ${e.status}`)
     kontrol(e.players.every((p, i) => p.rank === i + 1 && p.userId === sonuc.ranking[i].userId && p.score === sonuc.ranking[i].score), 'sıra finish_game ile farklı')
     kontrol(e.players.every((p) => p.correct + p.wrong + p.blank === SORU), 'D+Y+B ≠ 20')
+    // Soru bazlı noktalar: host'a özel; oyuncunun gönderdikleriyle birebir (D doğru, Y yanlış, B boş)
+    const ilerleme = await host.api.getEventProgress(gameId)
+    const fark = izler.filter((x) => {
+      const beklenen = x.cevaplar.map((c) => (c.gonderilen === null ? 'B' : c.gonderilen === c.dogruSik ? 'D' : 'Y')).join('')
+      return ilerleme[x.o.id] !== beklenen
+    })
+    kontrol(fark.length === 0, `${fark.length} oyuncuda nokta dizisi farklı (ör. ${fark[0]?.o.ad}: '${ilerleme[fark[0]?.o.id]}')`)
+    kontrol(Object.values(ilerleme).every((s) => /^[DYB-]{20}$/.test(s)), 'nokta dizisi biçimi bozuk')
+    const ilerlemeOyuncu = await hataMesaji(() => P[2].api.getEventProgress(gameId))
+    kontrol(ilerlemeOyuncu !== null, 'oyuncu get_event_progress çağırabildi')
     const kimseyeAcik = await hataMesaji(() => P[2].api.getEventResults(gameId))
     kontrol(kimseyeAcik !== null, 'oyuncu get_event_results çağırabildi')
     const inc = await P[3].api.getGameReview(gameId)

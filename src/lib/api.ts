@@ -673,6 +673,17 @@ export function createApi(client: Istemci): QuizoraApi {
       await rpc<null>(client, 'kick_player', { p_game_id: gameId, p_user_id: userId })
     },
 
+    async setEventDuration(gameId: string, seconds: number): Promise<void> {
+      await rpc<null>(client, 'set_event_duration', { p_game_id: gameId, p_seconds: Math.round(seconds) })
+    },
+
+    async getEventProgress(gameId: string): Promise<Record<string, string>> {
+      const h = await rpc<{ players: Array<{ user_id: string; results: string | null }> }>(client, 'get_event_progress', { p_game_id: gameId })
+      const harita: Record<string, string> = {}
+      for (const p of h.players) harita[p.user_id] = p.results ?? ''
+      return harita
+    },
+
     async getEventResults(gameId: string): Promise<EventResults> {
       const h = await rpc<HamEtkinlikSonuc>(client, 'get_event_results', { p_game_id: gameId })
       return {

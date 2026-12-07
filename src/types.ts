@@ -85,6 +85,9 @@ export interface QuizoraApi {
   createEventGame(pin: string): Promise<{ gameId: string; code: string }>; // host oyuncu olmaz
   kickPlayer(gameId: string, userId: string): Promise<void>; // yalnızca etkinlik host'u, lobide
   getEventResults(gameId: string): Promise<EventResults>; // yalnızca etkinlik host'u
+  setEventDuration(gameId: string, seconds: number): Promise<void>; // yalnızca etkinlik host'u, lobide (60-3600 sn)
+  /** Yalnızca etkinlik host'u: userId → soru sonuç dizisi ('D' doğru, 'Y' yanlış, 'B' boş, '-' henüz yok); şık bilgisi yok */
+  getEventProgress(gameId: string): Promise<Record<string, string>>;
   joinGame(code: string): Promise<{ gameId: string }>;
   getGameByCode(code: string): Promise<GameSnapshot>;
   startGame(gameId: string): Promise<void>;

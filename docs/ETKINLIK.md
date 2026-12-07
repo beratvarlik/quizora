@@ -1,13 +1,13 @@
 # Etkinlik Modu (MTA öğrenci etkinliği) — backend
 
-Normal oyundan ayrı mod. Normal mod (5 kişi, 10 soru, 120 sn, 2×, XP) değişmez. Şema: `supabase/migrations/0015_etkinlik_modu.sql` (0014'ten sonra çalıştırılır, yeniden çalıştırılabilir).
+Normal oyundan ayrı mod. Normal mod (5 kişi, 10 soru, 120 sn, 2×, XP) değişmez. Şema: `supabase/migrations/0015_etkinlik_modu.sql` (0014'ten sonra) ve `0016_etkinlik_sure_ve_noktalar.sql` (süre ayarı + soru bazlı noktalar; 0015'ten sonra). İkisi de yeniden çalıştırılabilir.
 
 ## Kurallar
 | | Etkinlik oyunu |
 |---|---|
 | Kimlik | `games.kategori = 'mta'`, `games.mod = 'etkinlik'` |
 | Soru | `mta_etkinlik` havuzundan 20 rastgele; aynı `grup`tan en çok 1 (boş `grup` = soru kendi grubu); herkes aynı sırada |
-| Süre / oyuncu | 300 sn, en çok 40 oyuncu (`games.max_players`), 2× kapalı (`games.hizlanma = false`) |
+| Süre / oyuncu | Varsayılan 300 sn (host lobide 1-60 dk arası ayarlar), en çok 40 oyuncu (`games.max_players`), 2× kapalı (`games.hizlanma = false`) |
 | Puan | Değişmez (100–200 / −25 / 0) |
 | Host | Sahne cihazı; `game_players`'a EKLENMEZ, oyuncu işlemi yapamaz. Yalnızca host başlatır (en az 2 oyuncu), otomatik başlama yok |
 | Yazılmayanlar | XP, `player_stats` (wins, games_played), `mistake_book`, performans, günlük görevler |
@@ -20,6 +20,8 @@ Normal oyundan ayrı mod. Normal mod (5 kişi, 10 soru, 120 sn, 2×, XP) değiş
 - `get_game` / `get_game_by_id` — etkinlikte host (oyuncu olmadan) okuyabilir. Host realtime'da `games` ve `game_players` değişikliklerini de alır (RLS: `games_select_host`, `game_players_select_host`).
 - `finish_game(game_id)` — host da çağırabilir (yalnızca sonucu alır). Etkinlikte `xp_*` kazanımı 0, `xp_before = xp_after` (rank etiketleri değişmez), `ranked_up = false`.
 - `get_game_review` — oyuncular için çalışır (20 soru), `added_to_notebook = 0`.
+- `set_event_duration(game_id, saniye)` (0016) — yalnızca etkinlik host'u, yalnızca lobide, 60-3600 sn. Sahne lobisinde "Yarış süresi" − / + ve 3-5-10-15 dk düğmeleriyle ayarlanır; yarış başlayınca kilitlenir. Öğrenci telefonları yeni süreyi canlı alır.
+- `get_event_progress(game_id)` (0016) — yalnızca host: oyuncu başına soru sonuç dizisi (`D` doğru, `Y` yanlış, `B` boş, `-` henüz yok; şık bilgisi dönmez). Sahne alt şeridindeki renkli noktalar bundan gelir (yeşil doğru, kırmızı yanlış, sarı boş). 0016 çalışmamışsa noktalar yalnızca ilerlemeyi gösterir.
 - `get_event_results(game_id)` — yalnızca host: `{code, status, total_questions, players:[{rank, user_id, display_name, score, correct_count, wrong_count, blank_count, total_time_ms}]}` (CSV indirme için).
 
 ## PIN

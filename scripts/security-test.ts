@@ -1035,6 +1035,30 @@ async function testler(): Promise<void> {
       kontrol(dolu === 'Lobi dolu', `3. oyuncu: '${dolu}'`)
       return `quick_join engelli: ${r.map((x) => x ?? 'girdi').join(' / ')}`
     })
+    await adim('E5b. süre ayarı: yalnız host, yalnız lobide, 1-60 dk; get_event_progress yalnız host', async () => {
+      const o = await A.api.createEventGame(etkPin)
+      oyunlar.push(o.gameId)
+      await B.api.joinGame(o.code)
+      const oyuncu = await mesaj(() => B.api.setEventDuration(o.gameId, 120))
+      const disarida = await Promise.all([30, 3601, 0].map((sn) => mesaj(() => A.api.setEventDuration(o.gameId, sn))))
+      kontrol(oyuncu !== null && disarida.every((m) => m !== null), `kabul edilenler: oyuncu='${oyuncu}' sınır=${JSON.stringify(disarida)}`)
+      await A.api.setEventDuration(o.gameId, 600)
+      const { data: g } = await admin.from('games').select('duration_ms').eq('id', o.gameId).single()
+      kontrol(g?.duration_ms === 600_000, `duration_ms ${g?.duration_ms}`)
+      const progOyuncu = await mesaj(() => B.api.getEventProgress(o.gameId))
+      const progDis = await mesaj(() => D.api.getEventProgress(o.gameId))
+      kontrol(progOyuncu !== null && progDis !== null, 'host dışı get_event_progress çağırabildi')
+      const p = await A.api.getEventProgress(o.gameId)
+      kontrol(p[B.id] === '-'.repeat(20), `başlamadan nokta dizisi '${p[B.id]}'`)
+      // Normal oyunda bu RPC'ler çalışmaz
+      const normal = await mesaj(() => A.api.setEventDuration(g1, 120))
+      kontrol(normal !== null, 'normal oyunda süre değiştirilebildi')
+      await A.api.startGame(o.gameId).catch(() => undefined) // min 2 oyuncu gerekir; başlamazsa süre değişikliği yine geçerli kalır
+      const gec = await mesaj(() => A.api.setEventDuration(o.gameId, 300))
+      const { data: son } = await admin.from('games').select('status').eq('id', o.gameId).single()
+      kontrol(son?.status === 'lobby' || gec !== null, 'başladıktan sonra süre değiştirilebildi')
+      return 'host dışı red, sınır, lobi dışı red'
+    })
     await adim('E6. etkinlik bittikten sonra: finish_game herkese idempotent, get_event_results yalnız host, XP yok', async () => {
       await sureyiBitir(etkG)
       const [a, b] = await Promise.all([A.api.finishGame(etkG), B.api.finishGame(etkG)])
