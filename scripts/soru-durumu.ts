@@ -3,7 +3,7 @@
 // Yalnızca okur. [TEST] etiketli sorular ayrıca sayılır; "gerçek" = TEST olmayan aktif sorular.
 import { config } from 'dotenv'
 import { createClient } from '@supabase/supabase-js'
-import { KATEGORI_DAGILIMI, TEST_ETIKETI, TUM_TABLOLAR } from './lib-sorular.ts'
+import { ETKINLIK_SORU_SAYISI, ETKINLIK_TABLOLARI, KATEGORI_DAGILIMI, TEST_ETIKETI, TUM_TABLOLAR } from './lib-sorular.ts'
 
 config({ path: '.env.local' })
 
@@ -72,6 +72,32 @@ function eksikler(kategori: string, mevcut: (tablo: string) => number): string[]
 
 const durumYazisi = (eksik: string[]): string => (eksik.length === 0 ? 'HAZIR' : `EKSİK: ${eksik.join(', ')}`)
 
+// Etkinlik havuzu (mta_etkinlik): aktif soru sayısı ve farklı grup sayısı. Tablo yoksa (0015 çalıştırılmadı) bildirir.
+async function etkinlikDurumu(): Promise<void> {
+  console.log(`\nETKİNLİK HAVUZU (mta_etkinlik; her yarışta ${ETKINLIK_SORU_SAYISI} soru, aynı gruptan en çok 1)`)
+  for (const tablo of ETKINLIK_TABLOLARI) {
+    const { data, error } = await admin.from(tablo).select('id, grup, topic, cozum_aciklamasi, soru_metni').eq('aktif', true)
+    if (error) {
+      console.log(`  ${tablo}: okunamadı (${error.message}). 0015_etkinlik_modu.sql çalıştırıldı mı?`)
+      continue
+    }
+    const satirlar = data ?? []
+    const gruplar = new Map<string, number>()
+    let grupsuz = 0
+    for (const r of satirlar) {
+      const g = typeof r.grup === 'string' ? r.grup.trim() : ''
+      if (g) gruplar.set(g, (gruplar.get(g) ?? 0) + 1)
+      else grupsuz++
+    }
+    const farkli = gruplar.size + grupsuz
+    const eksikAciklama = satirlar.filter((r) => r.cozum_aciklamasi === null).length
+    console.log(`  ${tablo}: ${satirlar.length} aktif soru, ${farkli} farklı grup (${gruplar.size} adlı + ${grupsuz} grupsuz)`)
+    for (const [g, n] of [...gruplar].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'tr'))) console.log(`    ${g}: ${n}`)
+    console.log(`  durum: ${farkli >= ETKINLIK_SORU_SAYISI ? 'HAZIR' : `EKSİK: yarış için en az ${ETKINLIK_SORU_SAYISI} farklı grup gerekir (${ETKINLIK_SORU_SAYISI - farkli} eksik)`}`)
+    if (eksikAciklama > 0) console.log(`  not: ${eksikAciklama} sorunun çözüm açıklaması yok`)
+  }
+}
+
 async function main(): Promise<void> {
   const sonuc: Record<string, Sayilar> = {}
   for (const t of TUM_TABLOLAR) sonuc[t] = await say(t)
@@ -106,6 +132,7 @@ async function main(): Promise<void> {
 
   console.log('\nGerçek sorularla hazır kategoriler:')
   console.log(gercekHazir.length > 0 ? `  ${gercekHazir.join(', ')}` : '  (henüz yok)')
+  await etkinlikDurumu()
   if (toplamEksikAciklama > 0) {
     console.log(`
 Not: ${toplamEksikAciklama} gerçek sorunun çözüm açıklaması eksik (yarış sonrası incelemede "açıklama henüz eklenmedi" görünür). Yüklemek için: npx tsx scripts/aciklama-yukle.ts <dosya.csv>`)
