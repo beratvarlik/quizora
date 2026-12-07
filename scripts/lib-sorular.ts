@@ -14,6 +14,14 @@ export const LGS_TABLOLARI = [
 
 export const TUM_TABLOLAR: readonly string[] = [...YKS_TABLOLARI, ...LGS_TABLOLARI]
 
+// Etkinlik modu (supabase/migrations/0015_etkinlik_modu.sql): oyun kategorilerine bağlı DEĞİL, ayrı havuz.
+// LGS gibi 4 şıklı (secenek_e boş, dogru_sik A-D). Ek sütun: grup (bir yarışta aynı gruptan en çok 1 soru).
+// TUM_TABLOLAR'a eklenmez: soru-durumu.ts'in 24 tablolu raporu ve kategori dağılımı değişmez.
+export const ETKINLIK_TABLOLARI = ['mta_etkinlik'] as const
+export const IMPORT_TABLOLARI: readonly string[] = [...TUM_TABLOLAR, ...ETKINLIK_TABLOLARI]
+// Etkinlik yarışında seçilen soru sayısı (create_event_game ile aynı)
+export const ETKINLIK_SORU_SAYISI = 20
+
 // Kategori → { tablo: oyuna çekilecek soru adedi } (toplam 10)
 export const KATEGORI_DAGILIMI: Record<string, Record<string, number>> = {
   sayisal: { fizik_ayt: 2, kimya_ayt: 2, biyoloji_ayt: 2, matematik_ayt: 4 },

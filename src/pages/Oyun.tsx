@@ -4,6 +4,7 @@ import Alevler from '../components/Alevler'
 import CanliSerit from '../components/CanliSerit'
 import DevreHatlari from '../components/DevreHatlari'
 import DikeySiralama from '../components/DikeySiralama'
+import EtkinlikSiralama, { EtkinlikSiraRozeti, etkinlikSirasi } from '../components/EtkinlikSiralama'
 import { BaglantiBandi, HataEkrani, Yukleniyor } from '../components/Durum'
 import HizBildirimi from '../components/HizBildirimi'
 import HizRozeti from '../components/HizRozeti'
@@ -38,7 +39,9 @@ export default function Oyun() {
   const git = useNavigate()
   const { snapshot, me, userId, offsetMs, loading, error } = useGame(code)
   const oyun = snapshot?.game
+  const etkinlik = oyun?.mod === 'etkinlik' // etkinlik: 2× efektleri hiç tetiklenmez, canlı sıralama kısa liste
   const sayac = useCountdown(oyun, offsetMs)
+  const hizliSes = !etkinlik && sayac.hizli
   const ses = useSes()
   const { baslangicPlanla, oyunDurumu, sayac: sesSayac, hizGecisi, boguk, oyunBitti, efekt } = ses
 
@@ -80,8 +83,8 @@ export default function Oyun() {
   const oyunId = oyun?.id
   // Günlük görevler: yarıştan önceki hâl (sonuç ekranı "Görev ilerledi" bandı için karşılaştırır)
   useEffect(() => {
-    if (oyunId) void gorevAnlikKaydet(oyunId)
-  }, [oyunId])
+    if (oyunId && !etkinlik) void gorevAnlikKaydet(oyunId)
+  }, [oyunId, etkinlik])
   const durum = oyun?.status
   const oyunKodu = oyun?.code
   const sureBitti = sayac.phase === 'bitti'
@@ -112,14 +115,14 @@ export default function Oyun() {
   const son20 = sayac.kalanMs <= 20000
   const son3 = sayac.kalanMs <= 3000
   useEffect(() => {
-    if (oyunSuruyor) oyunDurumu({ hizli: sayac.hizli, son20, son3 })
-  }, [oyunSuruyor, sayac.hizli, son20, son3, oyunDurumu])
+    if (oyunSuruyor) oyunDurumu({ hizli: hizliSes, son20, son3 })
+  }, [oyunSuruyor, hizliSes, son20, son3, oyunDurumu])
   const ekranSaniye = Math.ceil(sayac.kalanMs / 1000)
   const kalanRef = useRef(sayac.kalanMs)
   kalanRef.current = sayac.kalanMs
   useEffect(() => {
-    if (oyunSuruyor && oyunId) sesSayac(oyunId, kalanRef.current, sayac.hizli)
-  }, [oyunSuruyor, oyunId, ekranSaniye, sayac.hizli, sesSayac])
+    if (oyunSuruyor && oyunId) sesSayac(oyunId, kalanRef.current, hizliSes)
+  }, [oyunSuruyor, oyunId, ekranSaniye, hizliSes, sesSayac])
   useEffect(() => {
     boguk(bitirdim && oyunSuruyor)
   }, [bitirdim, oyunSuruyor, boguk])
@@ -127,7 +130,7 @@ export default function Oyun() {
 
   // 2× anı: oyun sırasında speedupBy ilk kez dolunca bir kez oynat.
   useEffect(() => {
-    if (!oyun || !snapshot) return
+    if (!oyun || !snapshot || etkinlik) return
     const simdiki = oyun.speedupBy
     if (oncekiHiz.current === undefined) {
       oncekiHiz.current = simdiki // ilk yükleme: zaten 2× ise animasyon yok
@@ -139,7 +142,7 @@ export default function Oyun() {
       hizGecisi()
     }
     oncekiHiz.current = simdiki
-  }, [oyun, snapshot, hizGecisi])
+  }, [oyun, snapshot, etkinlik, hizGecisi])
 
   // Sıradaki soruyu getir.
   const soruGetir = useCallback(
@@ -205,13 +208,16 @@ export default function Oyun() {
   if (error || !snapshot || !oyun) return <HataEkrani mesaj={error ?? 'Oyun bulunamadı.'} />
   if (!me) return <HataEkrani mesaj="Bu yarışta değilsin." />
 
-  const hizli = sayac.hizli
+  const hizli = hizliSes
   const dogruSayisi = Object.values(sonuclar).filter(v => v === 'd').length
   const yanlisSayisi = Object.values(sonuclar).filter(v => v === 'y').length
   const benimPuan = puan ?? me.score
   const suAnki = pos ?? me.currentQ
   // Şık sayısı sorudan gelir (boş/null şık gösterilmez); LGS'de E asla gösterilmez.
-  const harfler = soru ? sinavHarfleri(oyun.sinav).filter(h => soru.options[h]?.trim()) : []
+  // Etkinlikte şıklar gelen options anahtarlarından çizilir (4 şık; sinavHarfleri'ne güvenilmez).
+  const harfler = soru
+    ? (etkinlik ? (['A', 'B', 'C', 'D', 'E'] as Secenek[]) : sinavHarfleri(oyun.sinav)).filter(h => soru.options[h]?.trim())
+    : []
   const bitiren = oyun.speedupBy ? snapshot.players.find(p => p.userId === oyun.speedupBy) : null
 
   return (
@@ -221,7 +227,13 @@ export default function Oyun() {
       <DevreHatlari kose="sag-alt" boyut={180} soluk={!hizli} koyu={hizli} hiz={hizli ? 2.5 : 1} zemin={hizli ? '#1E0910' : undefined} />
       {hizli && <Alevler son10={sayac.kalanMs <= 10000} />}
       <div className="icerik oyun-ust" ref={ekran}>
-        <CanliSerit oyuncular={snapshot.players} benId={userId ?? ''} koyu={hizli} hizli={hizli} toplamSoru={toplam} />
+        {etkinlik ? (
+          <div className="et-rozet-satir">
+            <EtkinlikSiraRozeti oyuncular={snapshot.players} benId={userId ?? ''} />
+          </div>
+        ) : (
+          <CanliSerit oyuncular={snapshot.players} benId={userId ?? ''} koyu={hizli} hizli={hizli} toplamSoru={toplam} />
+        )}
 
         <div className="durum-satir">
           <SureHalkasi kalanMs={sayac.kalanMs} toplamMs={oyun.durationMs} hizli={hizli} />
@@ -249,7 +261,33 @@ export default function Oyun() {
           </div>
         </div>
 
-        {bitirdim ? (
+        {bitirdim && etkinlik ? (
+          <div className="bekleme kart et-bekleme">
+            <h2>
+              Bitirdin<em className="text-[color:var(--orange)] not-italic">!</em>
+            </h2>
+            <span className="etiket" style={{ display: 'block', marginTop: 14 }}>
+              Puanın
+            </span>
+            <div className="buyuk" style={{ marginTop: 4 }}>{benimPuan}</div>
+            <p className="et-sira-buyuk">
+              Sıran: <b>{etkinlikSirasi(snapshot.players, userId ?? '').ben?.rank ?? '–'}</b> / {snapshot.players.length}
+            </p>
+            <p className="et-diger">Diğerleri bitiriyor…</p>
+            <p>
+              {Math.max(me.correctCount, dogruSayisi)} doğru · {Math.max(me.wrongCount, yanlisSayisi)} yanlış · {sureYazi(sayac.kalanMs)}
+            </p>
+            {sonucBekleniyor && <p>Sonuçlar hazırlanıyor…</p>}
+            {bitirHata && (
+              <div className="mt-4">
+                <p className="text-[color:var(--yanlis)] font-semibold">{bitirHata}</p>
+                <button type="button" className="btn btn-ana btn-blok mt-3" onClick={() => void bitir()}>
+                  Tekrar dene
+                </button>
+              </div>
+            )}
+          </div>
+        ) : bitirdim ? (
           <div className="bekleme kart">
             <h2>
               Bitirdin<em className="text-[color:var(--orange)] not-italic">!</em>
@@ -350,7 +388,11 @@ export default function Oyun() {
             </button>
           </div>
         )}
-        <DikeySiralama oyuncular={snapshot.players} benId={userId ?? ''} toplamSoru={toplam} />
+        {etkinlik ? (
+          <EtkinlikSiralama oyuncular={snapshot.players} benId={userId ?? ''} />
+        ) : (
+          <DikeySiralama oyuncular={snapshot.players} benId={userId ?? ''} toplamSoru={toplam} />
+        )}
       </div>
 
       {geri && (

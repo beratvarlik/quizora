@@ -1,6 +1,7 @@
 export type Sinav = 'yks' | 'lgs';
-export type Kategori = 'sayisal' | 'esit_agirlik' | 'sozel' | 'tyt' | 'lgs_sozel' | 'lgs_sayisal';
+export type Kategori = 'sayisal' | 'esit_agirlik' | 'sozel' | 'tyt' | 'lgs_sozel' | 'lgs_sayisal' | 'mta';
 export type Secenek = 'A' | 'B' | 'C' | 'D' | 'E';
+export type GameMod = 'normal' | 'etkinlik';
 export type GameStatus = 'lobby' | 'playing' | 'finished';
 export type Unsubscribe = () => void;
 export interface Profile { id: string; displayName: string; avatarKey: string | null; photoUrl: string | null }
@@ -9,6 +10,7 @@ export interface GameInfo {
   startedAt: string | null; speedupAt: string | null; speedupRemainingMs: number | null;
   durationMs: number; totalQuestions: number;
   isPublic: boolean; autoStartAt: string | null;
+  mod: GameMod; maxPlayers: number; hizlanma: boolean; // etkinlikte: 'etkinlik', 40, false
 }
 export interface PlayerState {
   userId: string; displayName: string; avatarKey: string | null; photoUrl: string | null;
@@ -67,6 +69,12 @@ export interface PerformanceStats {
   daily: { date: string; answered: number; correct: number }[]; // son 7 gün (Europe/Istanbul, bugün dahil, eskiden yeniye), boş gün 0; 'YYYY-MM-DD'
   streakDays: number; // üst üste yarışılan gün (bugün ya da dünden geriye)
 }
+// Etkinlik sonuç satırı (host, CSV için). rank 1'den başlar.
+export interface EventResultRow {
+  rank: number; userId: string; displayName: string; score: number;
+  correct: number; wrong: number; blank: number; totalTimeMs: number;
+}
+export interface EventResults { code: string; status: GameStatus; totalQuestions: number; players: EventResultRow[] }
 export interface GameSnapshot { game: GameInfo; players: PlayerState[] }
 export interface QuizoraApi {
   ensureSession(): Promise<string>;
@@ -74,6 +82,9 @@ export interface QuizoraApi {
   getProfile(): Promise<Profile | null>;
   saveProfile(p: { displayName: string; avatarKey: string | null; photoFile?: File }): Promise<Profile>;
   createGame(kategori: Kategori): Promise<{ gameId: string; code: string }>;
+  createEventGame(pin: string): Promise<{ gameId: string; code: string }>; // host oyuncu olmaz
+  kickPlayer(gameId: string, userId: string): Promise<void>; // yalnızca etkinlik host'u, lobide
+  getEventResults(gameId: string): Promise<EventResults>; // yalnızca etkinlik host'u
   joinGame(code: string): Promise<{ gameId: string }>;
   getGameByCode(code: string): Promise<GameSnapshot>;
   startGame(gameId: string): Promise<void>;
@@ -93,6 +104,6 @@ export interface QuizoraApi {
   getPerformance(opts?: { exam?: Sinav; days?: number }): Promise<PerformanceStats>; // days: 1-365, varsayılan 30
   getDailyTasks(): Promise<DailyTasks>;
   claimDailyTask(taskId: string): Promise<ClaimResult>; // taskId: günün görevi ya da 'bonus'
-  subscribeGame(gameId: string, cb: (s: GameSnapshot) => void): Unsubscribe;
+  subscribeGame(gameId: string, cb: (s: GameSnapshot) => void, onHata?: (mesaj: string) => void): Unsubscribe; // onHata: yenileme başarısız olunca (ör. 'Bu oyuna erişimin yok' = atıldın)
   subscribeGlobalLeaderboard(cb: (rows: GlobalRow[]) => void): Unsubscribe;
 }

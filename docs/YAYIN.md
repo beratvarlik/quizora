@@ -68,6 +68,16 @@ QR kod `https://<site>/join/QZ-AB12` adresine gider. Bu yol sunucuda gerçek bir
 - [ ] Oyun sırasında sayfayı yenileyince kaldığı sorudan devam ediyor.
 - [ ] Hata durumu: yanlış kodla katılmak "Kod bulunamadı" gösteriyor.
 
+### Etkinlik Modu (MTA etkinliği) kontrol listesi
+- [ ] `0015_etkinlik_modu.sql` Supabase'de çalıştı (0014'ten sonra); `npx tsx scripts/check-schema.ts` geçiyor. Migration, uygulama yayınlanmadan ÖNCE çalıştırılmalı.
+- [ ] `npx tsx scripts/soru-durumu.ts` → ETKİNLİK HAVUZU ≥ 20 farklı grup.
+- [ ] Etkinlik PIN'i belirlendi ve yalnızca sunucu kişisine verildi (`docs/ETKINLIK.md`).
+- [ ] **Anonim giriş hız sınırı** katılımcı sayısının üzerine çıkarıldı (bölüm 0, adım 6).
+- [ ] `<site>/etkinlik` PIN ile lobi açıyor; `/sahne/KOD` tam ekranda 1920×1080 ve 1366×768'de okunuyor; QR telefonla okunuyor.
+- [ ] 2+ telefonla deneme: katılım, başlatma, 20 soru, sonuç ekranı; XP/rank değişmiyor.
+- [ ] Podyum, tam tablo ve "Sonuçları CSV indir" çalışıyor; CSV Excel'de Türkçe karakterlerle açılıyor.
+- [ ] Normal mod (Hemen Katıl, arkadaşla oyun) etkilenmedi: `npx tsx scripts/hepsi.ts` → HEPSİ GEÇTİ.
+
 ## 7. Sorun giderme
 | Belirti | Olası neden / çözüm |
 |---|---|

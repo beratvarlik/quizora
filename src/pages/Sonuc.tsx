@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import Avatar from '../components/Avatar'
 import Button from '../components/Button'
@@ -27,6 +27,7 @@ export default function Sonuc() {
   const { snapshot, userId, loading, error } = useGame(code)
   const oyun = snapshot?.game
   const oyunId = oyun?.id
+  const etkinlik = oyun?.mod === 'etkinlik' // etkinlik: XP, rütbe, defter ve günlük görev yok
   const inceleme = useInceleme(oyunId)
   const [acilacak, setAcilacak] = useState<{ position: number; n: number } | null>(null)
   // Oyun ekranı finishGame'i çağırıp sonucu buraya taşır; yoksa (yenileme / bağlantı) burada alınır.
@@ -36,7 +37,7 @@ export default function Sonuc() {
   // Günlük görevler: yarıştan önceki hâlle karşılaştır; ödülü bekleyen görev önce gösterilir
   const sonucVar = Boolean(sonuc)
   useEffect(() => {
-    if (!sonucVar || !oyunId) return
+    if (!sonucVar || !oyunId || etkinlik) return
     const once = gorevAnlikOku(oyunId)
     if (!once) return
     let iptal = false
@@ -51,7 +52,7 @@ export default function Sonuc() {
     return () => {
       iptal = true
     }
-  }, [sonucVar, oyunId])
+  }, [sonucVar, oyunId, etkinlik])
   const [stat, setStat] = useState<MyStats | null>(null)
   const [hata, setHata] = useState<string | null>(null)
   const [bar, setBar] = useState(0)
@@ -78,7 +79,7 @@ export default function Sonuc() {
         const r = sonuc ?? (await finishGameYeniden(oyunId))
         if (!bagli.current) return
         setSonuc(r)
-        api.getMyStats().then(s => bagli.current && setStat(s), () => {})
+        if (!etkinlik) api.getMyStats().then(s => bagli.current && setStat(s), () => {})
       } catch (e) {
         if (!bagli.current) return
         kilit.current = false
@@ -87,14 +88,14 @@ export default function Sonuc() {
         else setHata('Sonuçlar alınamadı, tekrar dene')
       }
     })()
-  }, [oyunId, deneme, sonuc, code, git])
+  }, [oyunId, deneme, sonuc, code, git, etkinlik])
 
   // Tören sesleri: her sıra satırına "dum", gerilim, zafer fanfarı + tezahürat; sonra kutlama döngüsü.
   useEffect(() => {
     if (!sonuc || !oyunId) return
     const benim = sonuc.ranking.find(r => r.userId === userId)
-    toren(oyunId, sonuc.ranking.length, benim?.rank ?? null, Boolean(benim?.rankedUp))
-  }, [sonuc, oyunId, userId, toren])
+    toren(oyunId, etkinlik ? Math.min(sonuc.ranking.length, 10) : sonuc.ranking.length, benim?.rank ?? null, Boolean(benim?.rankedUp))
+  }, [sonuc, oyunId, userId, toren, etkinlik])
 
   useEffect(() => {
     if (!stat) return
@@ -240,10 +241,12 @@ export default function Sonuc() {
         {oyunId && (
           <>
             <MacAnalizi liste={inceleme.liste} onSoruAc={position => setAcilacak(a => ({ position, n: (a?.n ?? 0) + 1 }))} />
-            <SoruInceleme veri={inceleme} acilacak={acilacak} />
+            <SoruInceleme veri={inceleme} acilacak={acilacak} beklenen={oyun.totalQuestions} />
           </>
         )}
 
+        {!etkinlik && (
+          <>
         {ben?.rankedUp && (
           <div className="rutbe-atladi" role="status">
             <KademeRozet rankKey={ben.rankKey} boyut={48} label={ben.rankLabelAfter} />
@@ -307,14 +310,18 @@ export default function Sonuc() {
             </div>
           )}
         </div>
+          </>
+        )}
         </div>
 
         <div className="px-5 sn-siralama-etiket" style={{ marginTop: 26 }}>
-          <span className="etiket">Sıralama</span>
+          <span className="etiket">{etkinlik ? 'İlk 10' : 'Sıralama'}</span>
         </div>
         <div className="sira-liste">
-          {ranking.map((r, i) => (
-            <div key={r.userId} className={`sira-satir${r.rank === 1 ? ' bir' : ''}${r.userId === userId ? ' ben' : ''}`} style={{ animationDelay: `${0.15 + i * 0.12}s` }}>
+          {(etkinlik ? ranking.filter(r => r.rank <= 10 || r.userId === userId) : ranking).map((r, i) => (
+            <Fragment key={r.userId}>
+              {etkinlik && r.userId === userId && r.rank > 11 && <div className="et-nokta" aria-hidden="true">⋯</div>}
+            <div className={`sira-satir${r.rank === 1 ? ' bir' : ''}${r.userId === userId ? ' ben' : ''}`} style={{ animationDelay: `${0.15 + i * 0.12}s` }}>
               <span className="no">{r.rank}</span>
               <Avatar avatarKey={r.avatarKey} photoUrl={r.photoUrl} ad={r.displayName} boyut={40} ben={r.userId === userId} />
               <div className="min-w-0">
@@ -323,15 +330,22 @@ export default function Sonuc() {
                   {r.userId === userId ? ' (sen)' : ''}
                 </div>
                 <div className="alt2 flex items-center gap-1">
-                  <KademeRozet rankKey={r.rankKey} label={r.rankLabel} boyut={14} />
-                  {r.rankLabel} · {r.correctCount}D {r.wrongCount}Y
+                  {etkinlik ? (
+                    <>{r.correctCount}D {r.wrongCount}Y</>
+                  ) : (
+                    <>
+                      <KademeRozet rankKey={r.rankKey} label={r.rankLabel} boyut={14} />
+                      {r.rankLabel} · {r.correctCount}D {r.wrongCount}Y
+                    </>
+                  )}
                 </div>
               </div>
               <div className="p">
                 {r.score}
-                {r.xpGained > 0 && <small>+{r.xpGained} XP</small>}
+                {!etkinlik && r.xpGained > 0 && <small>+{r.xpGained} XP</small>}
               </div>
             </div>
+            </Fragment>
           ))}
         </div>
 
@@ -341,12 +355,18 @@ export default function Sonuc() {
 
       <div className="alt-cta">
         <div className="flex flex-col gap-3">
-          <Button onClick={tekrarOyna} disabled={kuruluyor}>
-            {kuruluyor ? 'Lobi kuruluyor…' : 'Tekrar oyna'}
-          </Button>
-          <Button tur="uc" onClick={() => git('/menu', { replace: true })}>
-            Ana menüye dön
-          </Button>
+          {etkinlik ? (
+            <Button onClick={() => git('/menu', { replace: true })}>Ana sayfaya dön</Button>
+          ) : (
+            <>
+              <Button onClick={tekrarOyna} disabled={kuruluyor}>
+                {kuruluyor ? 'Lobi kuruluyor…' : 'Tekrar oyna'}
+              </Button>
+              <Button tur="uc" onClick={() => git('/menu', { replace: true })}>
+                Ana menüye dön
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </main>

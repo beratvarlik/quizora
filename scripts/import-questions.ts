@@ -4,7 +4,9 @@
 //   npx tsx scripts/import-questions.ts <dosya.csv> [--dry-run] [--gorsel-klasor <klasör>]
 //
 // Sütunlar (başlık satırı zorunlu):
-//   tablo, soru_metni, secenek_a, secenek_b, secenek_c, secenek_d, secenek_e, dogru_sik, topic, gorsel_dosya, aciklama, cozum_aciklamasi
+//   tablo, soru_metni, secenek_a, secenek_b, secenek_c, secenek_d, secenek_e, dogru_sik, topic, gorsel_dosya, aciklama, cozum_aciklamasi, grup
+// grup (isteğe bağlı) YALNIZCA tablo = mta_etkinlik satırlarında kullanılır (etkinlik yarışında aynı gruptan en çok 1 soru; boş = soru kendi grubu).
+// mta_etkinlik 4 şıklıdır (LGS gibi): secenek_e boş, dogru_sik A-D; topic bu tabloda isteğe bağlıdır.
 // topic = dersin alt konusu (ZORUNLU, 1-60 karakter; kısa ve tutarlı isim, örn. 'Türev', 'Paragraf', 'Friendship'). Mevcut konu adları: docs/SORU-EKLEME.md
 // aciklama = dahili not (öğrenciye gösterilmez); cozum_aciklamasi = yarış sonrası öğrenciye gösterilen çözüm (en çok 400 karakter, isteğe bağlı).
 // YKS tablolarında 5 şık (A-E) zorunludur. LGS tablolarında (*_lgs) soru 4 şıklıdır: secenek_e boş bırakılır, dogru_sik A-D.
@@ -14,13 +16,14 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { LGS_TABLOLARI, STORAGE_KOVASI, TUM_TABLOLAR } from './lib-sorular.ts'
+import { ETKINLIK_SORU_SAYISI, ETKINLIK_TABLOLARI, IMPORT_TABLOLARI, LGS_TABLOLARI, STORAGE_KOVASI } from './lib-sorular.ts'
 
 config({ path: '.env.local' })
 
 const GRUP_BOYUTU = 50
-const ZORUNLU_SUTUNLAR = ['tablo', 'soru_metni', 'secenek_a', 'secenek_b', 'secenek_c', 'secenek_d', 'secenek_e', 'dogru_sik', 'topic']
-const ISTEGE_BAGLI_SUTUNLAR = ['gorsel_dosya', 'aciklama', 'cozum_aciklamasi']
+// 'topic' sütunu başlıkta aranmaz: mta_etkinlik satırlarında isteğe bağlıdır; diğer tablolarda satır bazında zorunlu kalır.
+const ZORUNLU_SUTUNLAR = ['tablo', 'soru_metni', 'secenek_a', 'secenek_b', 'secenek_c', 'secenek_d', 'secenek_e', 'dogru_sik']
+const ISTEGE_BAGLI_SUTUNLAR = ['topic', 'gorsel_dosya', 'aciklama', 'cozum_aciklamasi', 'grup']
 const GORSEL_ADI = /^[A-Za-z0-9._-]+$/
 const GORSEL_TURLERI: Record<string, string> = {
   '.png': 'image/png',
@@ -128,8 +131,9 @@ interface Aday {
     dogru_sik: string
     aciklama: string | null
     cozum_aciklamasi: string | null
-    topic: string
+    topic: string | null
     gorsel_url: string | null
+    grup?: string | null // yalnızca mta_etkinlik
   }
   gorselDosya: string
 }
@@ -234,13 +238,13 @@ async function main(): Promise<void> {
   for (const kayit of kayitlar.slice(1)) {
     const al = (ad: string): string => (kayit.alanlar[sutunNo(ad)] ?? '').trim()
     const tablo = al('tablo').toLowerCase()
-    const tabloAdi = TUM_TABLOLAR.includes(tablo) ? tablo : '(geçersiz tablo)'
+    const tabloAdi = IMPORT_TABLOLARI.includes(tablo) ? tablo : '(geçersiz tablo)'
 
     if (kayit.alanlar.length > baslik.length && kayit.alanlar.slice(baslik.length).some((a) => a.trim() !== '')) {
       hataEkle(kayit.no, tabloAdi, `sütun sayısı başlıktan fazla (${kayit.alanlar.length} > ${baslik.length}). Metinde '${ayirici}' karakteri varsa o alanı çift tırnak içine alın`)
       continue
     }
-    if (!TUM_TABLOLAR.includes(tablo)) {
+    if (!IMPORT_TABLOLARI.includes(tablo)) {
       hataEkle(kayit.no, tabloAdi, `tablo adı geçersiz: '${al('tablo')}'. Geçerli adlar docs/SORU-EKLEME.md içinde`)
       continue
     }
@@ -249,7 +253,8 @@ async function main(): Promise<void> {
     const metin = al('soru_metni')
     if (metin === '') sorunlar.push('soru_metni boş')
     // LGS soruları 4 şıklıdır: secenek_e boş olabilir, dogru_sik A-D. YKS'de 5 şık zorunlu, dogru_sik A-E.
-    const lgs = (LGS_TABLOLARI as readonly string[]).includes(tablo)
+    const etkinlik = (ETKINLIK_TABLOLARI as readonly string[]).includes(tablo)
+    const lgs = etkinlik || (LGS_TABLOLARI as readonly string[]).includes(tablo) // etkinlik de 4 şıklı
     for (const harf of lgs ? ['a', 'b', 'c', 'd'] : ['a', 'b', 'c', 'd', 'e']) {
       if (al(`secenek_${harf}`) === '') sorunlar.push(`secenek_${harf} boş`)
     }
@@ -259,12 +264,16 @@ async function main(): Promise<void> {
       sorunlar.push(`dogru_sik ${lgs ? 'A-D (LGS soruları 4 şıklıdır)' : 'A-E'} olmalı (bulunan: '${al('dogru_sik')}')`)
     }
 
-    if (al('topic') === '') sorunlar.push('topic boş (dersin alt konusu zorunludur)')
-    else if (al('topic').length > 60) sorunlar.push(`topic en çok 60 karakter olmalı (bulunan: ${al('topic').length})`)
+    if (al('topic') === '') {
+      if (!etkinlik) sorunlar.push('topic boş (dersin alt konusu zorunludur)')
+    } else if (al('topic').length > 60) sorunlar.push(`topic en çok 60 karakter olmalı (bulunan: ${al('topic').length})`)
 
     if (sutunNo('cozum_aciklamasi') >= 0 && al('cozum_aciklamasi').length > 400) {
       sorunlar.push(`cozum_aciklamasi en çok 400 karakter olmalı (bulunan: ${al('cozum_aciklamasi').length})`)
     }
+
+    const grup = sutunNo('grup') >= 0 ? al('grup') : ''
+    if (grup !== '' && !etkinlik) sorunlar.push(`grup yalnızca mta_etkinlik tablosunda kullanılır (bulunan tablo: ${tablo})`)
 
     const gorselDosya = sutunNo('gorsel_dosya') >= 0 ? al('gorsel_dosya') : ''
     if (gorselDosya !== '') {
@@ -297,8 +306,9 @@ async function main(): Promise<void> {
         dogru_sik: dogruSik,
         aciklama: sutunNo('aciklama') >= 0 && al('aciklama') !== '' ? al('aciklama') : null,
         cozum_aciklamasi: sutunNo('cozum_aciklamasi') >= 0 && al('cozum_aciklamasi') !== '' ? al('cozum_aciklamasi') : null,
-        topic: al('topic'),
+        topic: al('topic') === '' ? null : al('topic'),
         gorsel_url: null,
+        ...(etkinlik ? { grup: grup === '' ? null : grup } : {}), // grup sütunu yalnızca mta_etkinlik'te var
       },
     })
   }
@@ -368,6 +378,24 @@ async function main(): Promise<void> {
         if (tekHata) hataEkle(g.no, tablo, `eklenemedi: ${tekHata.message}`)
         else sayacAl(tablo).eklenen++
       }
+    }
+  }
+
+  // ---- Etkinlik havuzu raporu (grup dağılımı) ----
+  const etkinlikSorulari = yuklenebilirler.filter((a) => (ETKINLIK_TABLOLARI as readonly string[]).includes(a.tablo))
+  if (etkinlikSorulari.length > 0) {
+    const gruplar = new Map<string, number>()
+    let grupsuz = 0
+    for (const a of etkinlikSorulari) {
+      const g = a.satir.grup
+      if (g) gruplar.set(g, (gruplar.get(g) ?? 0) + 1)
+      else grupsuz++
+    }
+    const farkliGrup = gruplar.size + grupsuz // grup boş olan her soru kendi grubudur
+    console.log(`\nETKİNLİK HAVUZU (${dryRun ? 'eklenecek' : 'eklenen'} ${etkinlikSorulari.length} soru): ${gruplar.size} grup + ${grupsuz} grupsuz soru = ${farkliGrup} farklı grup`)
+    for (const [g, n] of [...gruplar].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'tr'))) console.log(`  ${g}: ${n} soru`)
+    if (farkliGrup < ETKINLIK_SORU_SAYISI) {
+      console.error(`UYARI: ${farkliGrup} farklı grup var; yarış için en az ${ETKINLIK_SORU_SAYISI} gerekir (her gruptan en çok 1 soru). Veritabanındaki mevcut sorular da sayılırsa yeterli olabilir: npx tsx scripts/soru-durumu.ts`)
     }
   }
 

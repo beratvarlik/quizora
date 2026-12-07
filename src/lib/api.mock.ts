@@ -35,6 +35,13 @@ import { rankPlayers, remainingMs, scorePoints } from './scoring'
 const SURE_MS = 120_000
 const SORU_SAYISI = 10
 const LOBI_SINIRI = 5
+// Etkinlik modu (0015_etkinlik_modu.sql): 20 soru, 300 sn, 40 kişi, 2× yok, host oyuncu değil
+const ETKINLIK_SORU = 20
+const ETKINLIK_SURE_MS = 300_000
+const ETKINLIK_LOBI = 40
+const ETKINLIK_PIN = '123456' // mock PIN'i
+const ETKINLIK_SAHTE_OYUNCU = 30
+const SOYADLAR = ['Yılmaz', 'Kaya', 'Demir', 'Şahin', 'Çelik', 'Aydın', 'Arslan', 'Koç', 'Öztürk', 'Aksoy', 'Polat', 'Güneş']
 
 const bekle = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 const ag = () => bekle(60 + Math.random() * 90) // sahte ağ gecikmesi
@@ -245,6 +252,7 @@ const DAGILIM: Record<Kategori, Array<[string, number]>> = {
   tyt: [['Türkçe', 1], ['Matematik', 2], ['Kimya', 1], ['Fizik', 1], ['Biyoloji', 1], ['Tarih', 1], ['Coğrafya', 1], ['Felsefe', 1], ['Din Kültürü', 1]],
   lgs_sozel: [['Türkçe', 4], ['İnkılap Tarihi', 2], ['Din Kültürü', 2], ['İngilizce', 2]],
   lgs_sayisal: [['Matematik', 5], ['Fen Bilimleri', 5]],
+  mta: [], // etkinlik havuzu sorulariHazirla'da ayrıca kurulur
 }
 
 // Her soru için “Neden doğru?” açıklaması (soru metnine göre)
@@ -327,7 +335,26 @@ const KONU: Array<[string, string]> = [
 ]
 const konuBul = (metin: string): string | null => KONU.find(([k]) => metin.includes(k))?.[1] ?? null
 
+// Etkinlik havuzu: 4 şıklı, tek 'MTA Etkinlik' dersi; mock'ta mevcut havuzlardan 20 soru (aynı metin tekrar etmez)
+function etkinlikSorulari(): IcSoru[] {
+  const harfler: Secenek[] = ['A', 'B', 'C', 'D']
+  const hepsi = karistir([...Object.values(YKS).flat(), ...Object.values(LGS).flat()])
+  const gorulen = new Set<string>()
+  const liste: IcSoru[] = []
+  for (const ham of hepsi) {
+    if (liste.length >= ETKINLIK_SORU) break
+    if (gorulen.has(ham.metin)) continue
+    gorulen.add(ham.metin)
+    const siklar = karistir([ham.dogru, ...ham.yanlis.slice(0, 3)])
+    const options: Partial<Record<Secenek, string>> = {}
+    harfler.forEach((h, j) => (options[h] = siklar[j]))
+    liste.push({ ders: 'MTA Etkinlik', topic: konuBul(ham.metin), text: ham.metin, options, dogru: harfler[siklar.indexOf(ham.dogru)], aciklama: ACIKLAMA[ham.metin] ?? null })
+  }
+  return liste
+}
+
 function sorulariHazirla(kategori: Kategori, sinav: Sinav): IcSoru[] {
+  if (kategori === 'mta') return etkinlikSorulari()
   const havuz = sinav === 'lgs' ? LGS : YKS
   const ek = sinav === 'lgs' ? ' (LGS)' : kategori === 'tyt' ? ' (TYT)' : ' (AYT)'
   const harfler: Secenek[] = sinav === 'lgs' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E']
@@ -529,6 +556,7 @@ interface IcOyun {
   dinleyiciler: Set<(s: GameSnapshot) => void>
   zamanlayicilar: number[]
   saat: number | null
+  atilan: Set<string> // etkinlik: kick_player ile atılanlar geri giremez
   sonuc: { ranking: RankedPlayer[]; xp: Map<string, XpBreakdown> } | null
 }
 const oyunlar = new Map<string, IcOyun>()
@@ -578,8 +606,18 @@ function oyunBul(id: string): IcOyun {
 function oyuncuEkle(g: IcOyun, o: Omit<IcOyuncu, 'score' | 'currentQ' | 'correctCount' | 'wrongCount' | 'finished' | 'totalTimeMs' | 'qStartedAt' | 'cevaplar'>) {
   g.oyuncular.push({ ...o, score: 0, currentQ: 0, correctCount: 0, wrongCount: 0, finished: false, totalTimeMs: 0, qStartedAt: null, cevaplar: new Map() })
 }
+// Etkinlik: ad + soyad ile 30+ ayırt edilebilir sahte oyuncu
+function etkinlikBotEkle(g: IcOyun) {
+  if (g.info.status !== 'lobby' || g.oyuncular.length >= g.info.maxPlayers) return
+  const b = botUret(new Set())
+  const kullanilan = new Set(g.oyuncular.map(o => o.ad))
+  let ad = `${b.ad} ${sec(SOYADLAR)}`
+  for (let i = 0; kullanilan.has(ad) && i < 20; i++) ad = `${sec(BOT_ADLARI)} ${sec(SOYADLAR)}`
+  oyuncuEkle(g, { id: b.id, bot: true, ad, avatarKey: b.avatarKey, photoUrl: null })
+  yayinla(g)
+}
 function botEkle(g: IcOyun) {
-  if (g.info.status !== 'lobby' || g.oyuncular.length >= LOBI_SINIRI) return
+  if (g.info.status !== 'lobby' || g.oyuncular.length >= g.info.maxPlayers) return
   // Sunucudaki quick_join gibi: geri sayımın bitmesine 4 sn'den az kalan lobiye yeni oyuncu girmez
   if (g.info.isPublic && g.info.autoStartAt && Date.parse(g.info.autoStartAt) <= Date.now() + 4000) return
   const b = botUret(new Set(g.oyuncular.map(o => o.ad)))
@@ -611,7 +649,8 @@ function oyunuSil(g: IcOyun) {
 }
 function yeniOyun(kategori: Kategori, hostId: string, kod = kodUret()): IcOyun {
   while (kodlar.has(kod)) kod = kodUret()
-  const sinav: Sinav = kategori.startsWith('lgs_') ? 'lgs' : 'yks'
+  const sinav: Sinav = kategori.startsWith('lgs_') ? 'lgs' : 'yks' // sunucudaki üretilmiş sütun: 'mta' → 'yks' (şık sayısı için sinav'a bakma)
+  const etkinlik = kategori === 'mta'
   const g: IcOyun = {
     info: {
       id: kimlik(),
@@ -624,11 +663,15 @@ function yeniOyun(kategori: Kategori, hostId: string, kod = kodUret()): IcOyun {
       startedAt: null,
       speedupAt: null,
       speedupRemainingMs: null,
-      durationMs: SURE_MS,
-      totalQuestions: SORU_SAYISI,
+      durationMs: etkinlik ? ETKINLIK_SURE_MS : SURE_MS,
+      totalQuestions: etkinlik ? ETKINLIK_SORU : SORU_SAYISI,
       isPublic: false,
       autoStartAt: null,
+      mod: etkinlik ? 'etkinlik' : 'normal',
+      maxPlayers: etkinlik ? ETKINLIK_LOBI : LOBI_SINIRI,
+      hizlanma: !etkinlik,
     },
+    atilan: new Set(),
     oyuncular: [],
     sorular: sorulariHazirla(kategori, sinav),
     dinleyiciler: new Set(),
@@ -671,7 +714,7 @@ function cevapKaydet(g: IcOyun, o: IcOyuncu, secenek: Secenek | null, sureMs: nu
   let hizlandi = false
   if (o.currentQ >= g.info.totalQuestions) {
     o.finished = true
-    hizlandi = hizlandir(g, o.id, Date.now())
+    hizlandi = g.info.hizlanma && hizlandir(g, o.id, Date.now())
   }
   return { cevap, hizlandi }
 }
@@ -877,11 +920,13 @@ function sonlandir(g: IcOyun) {
   g.saat = null
   g.zamanlayicilar.forEach(t => clearTimeout(t))
   g.zamanlayicilar = []
-  defteriYaz(g) // bitiş işaretinden önce: currentQ / qStartedAt ile "görüldü mü" belirlenir
+  const etkinlik = g.info.mod === 'etkinlik'
+  if (!etkinlik) defteriYaz(g) // etkinlikte deftere yazılmaz
+  // bitiş işaretinden önce: currentQ / qStartedAt ile "görüldü mü" belirlenir
   for (const o of g.oyuncular) o.finished = true
 
   const sirali = rankPlayers(g.oyuncular.map(disOyuncu))
-  const xpUygula = g.oyuncular.length >= 2
+  const xpUygula = !etkinlik && g.oyuncular.length >= 2 // etkinlik: XP, istatistik, görev yok
   const xp = new Map<string, XpBreakdown>()
   const ranking: RankedPlayer[] = sirali.map(p => {
     const ic = g.oyuncular.find(o => o.id === p.userId)!
@@ -897,7 +942,9 @@ function sonlandir(g: IcOyun) {
     xp.set(p.userId, kazanc)
     const once = oyuncuXp(ic)
     const sonra = once + kazanc.total
-    if (ic.bot) {
+    if (etkinlik) {
+      // dokunma
+    } else if (ic.bot) {
       const b = botlar.get(ic.id)
       if (b) {
         b.xp = sonra
@@ -927,7 +974,7 @@ function sonlandir(g: IcOyun) {
   })
   g.sonuc = { ranking, xp }
   // Günlük görevler (mock): insan oyuncunun yarış özeti
-  const insan = g.oyuncular.find(o => !o.bot)
+  const insan = etkinlik ? undefined : g.oyuncular.find(o => !o.bot)
   if (insan) {
     const sira = ranking.find(p => p.userId === insan.id)?.rank ?? 99
     let matematik = 0
@@ -944,7 +991,7 @@ function sonlandir(g: IcOyun) {
     })
   }
   yayinla(g)
-  liderlikYayinla()
+  if (!etkinlik) liderlikYayinla()
 }
 
 // ---------------------------------------------------------------------
@@ -1018,6 +1065,52 @@ export const api: QuizoraApi = {
     return { gameId: g.info.id, code: g.info.code }
   },
 
+  /** Etkinlik lobisi: host oyuncu değildir; 30 sahte oyuncu kısa aralıklarla katılır. PIN: 123456. */
+  async createEventGame(pin) {
+    await ag()
+    const p = benimProfil()
+    if (!p) throw new Error('Önce profilini oluştur')
+    if (pin.trim() !== ETKINLIK_PIN) throw new Error('Geçersiz etkinlik kodu')
+    const g = yeniOyun('mta', p.id)
+    for (let i = 0; i < ETKINLIK_SAHTE_OYUNCU; i++) zamanla(g, 600 + i * 350, () => etkinlikBotEkle(g))
+    return { gameId: g.info.id, code: g.info.code }
+  },
+
+  async kickPlayer(gameId, userId) {
+    await ag()
+    const g = oyunBul(gameId)
+    if (g.info.mod !== 'etkinlik') throw new Error('Bu bir etkinlik oyunu değil')
+    if (g.info.hostId !== benimId()) throw new Error('Sadece host oyuncu atabilir')
+    if (g.info.status !== 'lobby') throw new Error('Yarış başladı')
+    if (!g.oyuncular.some(o => o.id === userId)) throw new Error('Oyuncu bulunamadı')
+    g.oyuncular = g.oyuncular.filter(o => o.id !== userId)
+    g.atilan.add(userId)
+    yayinla(g)
+  },
+
+  async getEventResults(gameId) {
+    await ag()
+    const g = oyunBul(gameId)
+    if (g.info.mod !== 'etkinlik') throw new Error('Bu bir etkinlik oyunu değil')
+    if (g.info.hostId !== benimId()) throw new Error('Sadece host görebilir')
+    const sirali = rankPlayers(g.oyuncular.map(disOyuncu))
+    return {
+      code: g.info.code,
+      status: g.info.status,
+      totalQuestions: g.info.totalQuestions,
+      players: sirali.map(p => ({
+        rank: p.rank,
+        userId: p.userId,
+        displayName: p.displayName,
+        score: p.score,
+        correct: p.correctCount,
+        wrong: p.wrongCount,
+        blank: Math.max(0, g.info.totalQuestions - p.correctCount - p.wrongCount),
+        totalTimeMs: p.totalTimeMs,
+      })),
+    }
+  },
+
   async joinGame(kod) {
     await ag()
     const p = benimProfil()
@@ -1027,13 +1120,36 @@ export const api: QuizoraApi = {
     const varOlan = kodlar.get(temiz)
     if (varOlan) {
       const g = oyunBul(varOlan)
+      if (g.info.hostId === p.id && g.info.mod === 'etkinlik') throw new Error('Sunucu yarışa katılamaz')
       if (g.oyuncular.some(o => o.id === p.id)) return { gameId: g.info.id }
+      if (g.atilan.has(p.id)) throw new Error('Bu lobiden çıkarıldın')
       if (g.info.status !== 'lobby') throw new Error('Bu yarış çoktan başladı')
-      if (g.oyuncular.length >= LOBI_SINIRI) throw new Error('Lobi dolu (en fazla 5 kişi)')
+      if (g.oyuncular.length >= g.info.maxPlayers) throw new Error('Lobi dolu')
       if (g.info.isPublic && g.info.autoStartAt && Date.parse(g.info.autoStartAt) <= Date.now()) throw new Error('Oyun başlamak üzere')
       oyuncuEkle(g, { id: p.id, bot: false, ad: p.displayName, avatarKey: p.avatarKey, photoUrl: p.photoUrl })
       otoBaslatGuncelle(g)
       yayinla(g)
+      return { gameId: g.info.id }
+    }
+    // Etkinlik demosu (arayüz geliştirmesi): QZ-ETKN → 29 sahte oyunculu lobi, sunucu ~20 sn sonra başlatır;
+    // QZ-KICK → aynı lobi, ~6 sn sonra sunucu seni lobiden çıkarır. Başlatma/atma sunucu (bot host) tarafından yapılır.
+    if (temiz === 'QZ-ETKN' || temiz === 'QZ-KICK') {
+      const host = botUret(new Set())
+      const g = yeniOyun('mta', host.id, temiz)
+      for (let i = 0; i < ETKINLIK_SAHTE_OYUNCU - 1; i++) etkinlikBotEkle(g)
+      oyuncuEkle(g, { id: p.id, bot: false, ad: p.displayName, avatarKey: p.avatarKey, photoUrl: p.photoUrl })
+      yayinla(g)
+      if (temiz === 'QZ-KICK') {
+        zamanla(g, 6000, () => {
+          g.oyuncular = g.oyuncular.filter(o => o.id !== p.id)
+          g.atilan.add(p.id)
+          yayinla(g)
+        })
+      } else {
+        zamanla(g, 20_000, () => {
+          if (g.info.status === 'lobby') baslat(g)
+        })
+      }
       return { gameId: g.info.id }
     }
     // Bilinmeyen kod: botun kurduğu sahte bir lobi; bot 5 sn sonra başlatır.
@@ -1061,6 +1177,7 @@ export const api: QuizoraApi = {
     if (g.info.hostId !== benimId()) throw new Error('Yarışı yalnızca lobiyi kuran başlatabilir')
     if (g.info.status !== 'lobby') throw new Error('Yarış zaten başladı')
     if (g.oyuncular.length < 2) throw new Error('Başlamak için en az 2 oyuncu gerekli')
+    if (g.info.mod === 'etkinlik') g.zamanlayicilar.forEach(t => window.clearTimeout(t)) // bekleyen sahte katılımlar iptal
     baslat(g)
   },
 
@@ -1117,11 +1234,11 @@ export const api: QuizoraApi = {
     if (g.info.status !== 'lobby') throw new Error('Oyun başladı')
     g.oyuncular = g.oyuncular.filter(o => o.id !== benim)
     // Mock'ta botlar tek başına oynamaz: insan oyuncu kalmadıysa lobiyi kapat
-    if (!g.oyuncular.some(o => !o.bot)) {
+    if (g.info.mod === 'normal' && !g.oyuncular.some(o => !o.bot)) {
       oyunuSil(g)
       return
     }
-    if (g.info.hostId === benim) g.info.hostId = g.oyuncular[0].id
+    if (g.info.mod === 'normal' && g.info.hostId === benim) g.info.hostId = g.oyuncular[0].id
     otoBaslatGuncelle(g)
     yayinla(g)
   },
@@ -1149,7 +1266,7 @@ export const api: QuizoraApi = {
     if (g.info.status === 'finished') throw new Error('Oyun bitti')
     if (g.info.status !== 'playing') throw new Error('Oyun başlamadı')
     // LGS 4 şıklıdır (A–D); YKS 5 şıklı (A–E).
-    const gecerli: Secenek[] = g.info.sinav === 'lgs' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E']
+    const gecerli: Secenek[] = Object.keys(g.sorular[position]?.options ?? {}) as Secenek[]
     if (secenek !== null && !gecerli.includes(secenek)) throw new Error('Geçersiz şık')
     if (ben.cevaplar.has(position)) throw new Error('Bu soru zaten cevaplandı')
     if (position !== ben.currentQ) throw new Error('Sıra dışı soru')
@@ -1173,27 +1290,31 @@ export const api: QuizoraApi = {
   async finishGame(gameId) {
     await ag()
     const g = oyunBul(gameId)
-    const ben = benOyuncuyum(g)
+    const hostMu = g.info.mod === 'etkinlik' && g.info.hostId === benimId() // host oyuncu değil: yalnızca sıralamayı alır
+    const ben = hostMu ? null : benOyuncuyum(g)
     if (g.info.status !== 'finished') {
       if (g.info.status === 'lobby') throw new Error('Yarış henüz bitmedi')
       if (remainingMs(g.info, Date.now()) > 0 && g.oyuncular.some(o => !o.finished)) throw new Error('Yarış henüz bitmedi')
       sonlandir(g)
     }
     const { ranking, xp } = g.sonuc!
+    const bos = { participation: 0, points: 0, placement: 0, firstFinisher: 0, total: 0 }
     let toplamDogru = 0
-    for (const c of ben.cevaplar.values()) if (c.dogru) toplamDogru += c.puan
+    if (ben) for (const c of ben.cevaplar.values()) if (c.dogru) toplamDogru += c.puan
+    const dogru = ben?.correctCount ?? 0
+    const yanlis = ben?.wrongCount ?? 0
     const result: GameResult = {
       winnerId: ranking[0].userId,
       ranking: ranking.map(r => ({ ...r })),
       breakdown: {
-        base: 100 * ben.correctCount,
-        bonus: toplamDogru - 100 * ben.correctCount,
-        penalty: 25 * ben.wrongCount,
-        correct: ben.correctCount,
-        wrong: ben.wrongCount,
-        blank: Math.max(0, g.info.totalQuestions - ben.correctCount - ben.wrongCount),
+        base: 100 * dogru,
+        bonus: toplamDogru - 100 * dogru,
+        penalty: 25 * yanlis,
+        correct: dogru,
+        wrong: yanlis,
+        blank: ben ? Math.max(0, g.info.totalQuestions - dogru - yanlis) : 0,
       },
-      xpBreakdown: { ...(xp.get(ben.id) ?? { participation: 0, points: 0, placement: 0, firstFinisher: 0, total: 0 }) },
+      xpBreakdown: { ...((ben && xp.get(ben.id)) || bos) },
     }
     return result
   },

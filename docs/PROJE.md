@@ -81,6 +81,14 @@ Oyun tabloları: profiles, games, game_players, game_questions, answers, global_
 - `get_my_stats()`: çağıranın XP/rank özeti (satır yoksa 0 ile oluşturur). Tüm RPC'ler oturum ister (anon çağıramaz); iç yardımcılar (`min_players`, `remaining_ms`, `question_label`, `game_snapshot`) istemciye kapalıdır.
 - Soru tablolarına ve `answers`/`game_questions`'a istemci erişimi YOKTUR (RLS açık, policy yok, yetki alınmış); `player_stats`, `rank_tiers`, `global_scores`, `games`, `game_players` istemciye yalnızca okunur.
 
+## Etkinlik modu (MTA öğrenci etkinliği)
+Normal oyundan ayrı mod; normal mod (5 kişi, 10 soru, 120 sn, 2×, XP) DEĞİŞMEZ. Ayrıntı ve etkinlik günü rehberi: `docs/ETKINLIK.md`.
+- **Kurallar:** `games.kategori='mta'`, `games.mod='etkinlik'`; `mta_etkinlik` havuzundan 20 soru (aynı `grup`tan en çok 1); 300 sn; en çok 40 oyuncu; 2× kapalı; puan formülü aynı; herkese açık değil, otomatik başlamaz (`quick_join` girmez). Host (sahne cihazı) oyuncu değildir, `game_players`'a eklenmez. XP, `player_stats`, `mistake_book`, performans ve günlük görevler YAZILMAZ.
+- **Yeni sütunlar/tablo:** `games.mod` (`normal`/`etkinlik`), `games.max_players` (normalde 5, etkinlikte 40), `games.hizlanma` (etkinlikte false); `mta_etkinlik` (soru havuzu, 4 şık, `grup`); `app_settings.etkinlik_pin`.
+- **Yeni RPC'ler:** `create_event_game(p_pin)`, `kick_player(game_id, user_id)`, `get_event_results(game_id)` (yalnızca host). Etkinlik için uyarlananlar: `join_game`, `start_game`, `get_game`/`get_game_by_id`, `submit_answer`, `finish_game`, `leave_game`, `get_game_review`.
+- **Ekranlar:** öğrenci telefonu (`?e=1` profil, 40 kişilik lobi, 20 soru, kısa canlı sıralama, sonuç + inceleme); host projeksiyonu `/etkinlik` (PIN) ve `/sahne/:code` (lobi, geri sayım, yarış, podyum, tam tablo, CSV).
+- **Testler:** `scripts/e2e-etkinlik.ts` (`e2e-sim.ts --etkinlik`), `security-test.ts` E1–E6, `api-smoke.ts` etkinlik senaryosu; hepsi `scripts/hepsi.ts` içinde.
+
 ## Migration'lar (Supabase SQL Editor'de bu sırayla, hepsi yeniden çalıştırılabilir)
 | Dosya | İçerik |
 |---|---|
@@ -93,6 +101,7 @@ Oyun tabloları: profiles, games, game_players, game_questions, answers, global_
 | `0006b_fix_submit_lock.sql` | `submit_answer` eşzamanlı son soru kilitlenmesini giderir (`for no key update`) |
 | `0007_lgs_4_sik.sql` | LGS soruları 4 şıklı: LGS tablolarında `secenek_e` boş olabilir, `dogru_sik` yalnız A-D; `get_question` boş E'yi `options`'a koymaz; `submit_answer` soruda olmayan şık için 'Geçersiz şık' der. **0006b'den SONRA çalıştırılır** (`submit_answer`'ın en güncel hâlini içerir). |
 | `0008_cozum_aciklamasi.sql` | 24 soru tablosuna `cozum_aciklamasi` (≤ 400 karakter) ve `get_game_review` RPC'si |
+| `0015_etkinlik_modu.sql` | Etkinlik Modu (MTA öğrenci etkinliği): `mta_etkinlik`, `games.mod/max_players/hizlanma`, `create_event_game`, `kick_player`, `get_event_results`, host okuma politikaları, `join_game/start_game/get_game*/submit_answer/finish_game/leave_game` ve istatistik yardımcılarının etkinlik uyarlaması. Ayrıntı: `docs/ETKINLIK.md` |
 | `0014_bot_ilk_bitiren.sql` | Demo botları düzeltmesi: 2× modunu ZAMAN SIRASINA göre ilk bitiren tetikler (bot işleme sırasından bağımsız); yalnızca `_bot_isle` yeniden tanımlanır |
 | `0013_demo_botlari.sql` | Demo botları (varsayılan KAPALI): `profiles.is_bot`, `bot_profilleri`, `app_settings` bot ayarları, `bot_doldur`/`bot_ilerlet`/`_bot_isle` (iç), `game_snapshot` + `get_game`/`get_game_by_id` (bot tetikleme, `players[].is_bot`), `finish_game` (botlu XP kuralı), `get_global_leaderboard` (bot yok), `leave_game` |
 | `0012_gunluk_gorevler.sql` | Günlük görevler: `daily_claims`, `mistake_book.practice_resolved_at`, görev havuzu/ilerleme iç yardımcıları, `practice_answer` (practice_resolved_at), `get_daily_tasks`, `claim_daily_task` |

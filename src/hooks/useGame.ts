@@ -10,6 +10,7 @@ export function useGame(code: string | undefined) {
   const [offsetMs, setOffsetMs] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [erisimYok, setErisimYok] = useState(false) // abonelik 'erişimin yok' döndü (etkinlikte: lobiden atıldın)
 
   useEffect(() => {
     if (!code) {
@@ -21,6 +22,7 @@ export function useGame(code: string | undefined) {
     let abonelik: Unsubscribe | null = null
     setLoading(true)
     setError(null)
+    setErisimYok(false)
     ;(async () => {
       try {
         const id = await api.ensureSession()
@@ -29,9 +31,15 @@ export function useGame(code: string | undefined) {
         setUserId(id)
         setOffsetMs(fark)
         setSnapshot(s)
-        abonelik = api.subscribeGame(s.game.id, yeni => {
-          if (!iptal) setSnapshot(yeni)
-        })
+        abonelik = api.subscribeGame(
+          s.game.id,
+          yeni => {
+            if (!iptal) setSnapshot(yeni)
+          },
+          m => {
+            if (!iptal && /erişimin yok/i.test(m)) setErisimYok(true)
+          },
+        )
       } catch (e) {
         if (!iptal) setError(hataMesaji(e))
       } finally {
@@ -45,5 +53,5 @@ export function useGame(code: string | undefined) {
   }, [code])
 
   const me = useMemo(() => snapshot?.players.find(p => p.userId === userId) ?? null, [snapshot, userId])
-  return { snapshot, me, userId, offsetMs, loading, error }
+  return { snapshot, me, userId, offsetMs, loading, error, erisimYok }
 }

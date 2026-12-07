@@ -69,6 +69,119 @@ async function temizle() {
   for (const c of istemciler) await c.removeAllChannels()
 }
 
+// Etkinlik modu (0015): pin ile lobi, host oyuncu değil, kick, başlat, 20 soru, finish; XP/istatistik değişmez
+async function etkinlikSenaryosu() {
+  console.log('\n— Etkinlik senaryosu —')
+  const { data: pinSatiri } = await admin.from('app_settings').select('value').eq('key', 'etkinlik_pin').maybeSingle()
+  const pin = String(pinSatiri?.value ?? '')
+  rapor('app_settings etkinlik_pin okunabildi', pin.length > 0)
+
+  const H = apiOlustur()
+  const P = [apiOlustur(), apiOlustur(), apiOlustur()]
+  const idH = await H.ensureSession()
+  const idP = await Promise.all(P.map((a) => a.ensureSession()))
+  kullanicilar.push(idH, ...idP)
+  await H.saveProfile({ displayName: 'Etkinlik Host', avatarKey: null })
+  for (let i = 0; i < P.length; i++) await P[i].saveProfile({ displayName: `Etkinlik ${i + 1}`, avatarKey: 'avatar-1' })
+  const xpOnce = await Promise.all(P.map((a) => a.getMyStats()))
+
+  const yanlisPin = await hataMesaji(() => H.createEventGame('000000x'))
+  rapor("yanlış pin → 'Geçersiz etkinlik kodu'", yanlisPin === 'Geçersiz etkinlik kodu', yanlisPin ?? 'hata yok')
+  const { gameId, code } = await H.createEventGame(pin)
+  oyunlar.push(gameId)
+  rapor('createEventGame pin ile lobi kurdu', /^QZ-[A-HJ-NP-Z2-9]{4}$/.test(code), code)
+
+  const hostIzle: { son: GameSnapshot | null } = { son: null }
+  abonelikler.push(H.subscribeGame(gameId, (s) => { hostIzle.son = s }))
+  const ilk = await bekleKosul(() => hostIzle.son !== null, 5000)
+  const g0 = hostIzle.son?.game
+  rapor(
+    "host oyuncu olmadan snapshot alıyor: mod 'etkinlik', kategori 'mta', 20 soru, 300 sn, 40 kişi, 2× kapalı, oyuncu 0",
+    ilk && g0?.mod === 'etkinlik' && g0.kategori === 'mta' && g0.totalQuestions === 20 && g0.durationMs === 300_000 &&
+      g0.maxPlayers === 40 && g0.hizlanma === false && g0.isPublic === false && g0.autoStartAt === null && hostIzle.son?.players.length === 0,
+    JSON.stringify(g0),
+  )
+
+  const hostKatil = await hataMesaji(() => H.joinGame(code))
+  rapor("host joinGame → 'Sunucu yarışa katılamaz'", hostKatil === 'Sunucu yarışa katılamaz', hostKatil ?? 'hata yok')
+  for (const a of P) await a.joinGame(code)
+  const doldu = await bekleKosul(() => hostIzle.son?.players.length === 3, 6000)
+  rapor('3 oyuncu katıldı; host aboneliği 3 oyuncu görüyor (≤6 sn)', doldu, `${hostIzle.son?.players.length} oyuncu`)
+
+  // Oyuncu başlatamaz, host oynayamaz
+  const oyuncuBaslat = await hataMesaji(() => P[0].startGame(gameId))
+  rapor('oyuncu startGame yapamaz', oyuncuBaslat !== null, oyuncuBaslat ?? 'hata yok')
+  const oyuncuKick = await hataMesaji(() => P[0].kickPlayer(gameId, idP[1]))
+  rapor('oyuncu kickPlayer yapamaz', oyuncuKick !== null, oyuncuKick ?? 'hata yok')
+
+  // Kick: 3. oyuncu atılır, geri giremez
+  await H.kickPlayer(gameId, idP[2])
+  const atildi = await bekleKosul(() => hostIzle.son?.players.length === 2, 6000)
+  rapor('kickPlayer: oyuncu lobiden çıktı (≤6 sn)', atildi, `${hostIzle.son?.players.length} oyuncu`)
+  const geriGir = await hataMesaji(() => P[2].joinGame(code))
+  rapor("atılan oyuncu geri giremez → 'Bu lobiden çıkarıldın'", geriGir === 'Bu lobiden çıkarıldın', geriGir ?? 'hata yok')
+
+  await H.startGame(gameId)
+  const basladi = await bekleKosul(() => hostIzle.son?.game.status === 'playing', 6000)
+  rapor('host startGame; host aboneliği playing aldı', basladi)
+  await bekle(3500)
+  const hostSoru = await hataMesaji(() => H.getQuestion(gameId, 0))
+  rapor('host soru alamaz (oyuncu değil)', hostSoru !== null, hostSoru ?? 'hata yok')
+
+  // İki oyuncu 20 soruyu oynar: biri hep 'A', biri hep boş
+  const dersler = new Set<string>()
+  let dortSik = true
+  const oyna = async (api: QuizoraApi, secim: 'A' | null) => {
+    let son = null
+    for (let i = 0; i < 20; i++) {
+      const q = await api.getQuestion(gameId, i)
+      dersler.add(q.ders)
+      if (Object.keys(q.options).sort().join('') !== 'ABCD') dortSik = false
+      son = await api.submitAnswer(gameId, i, secim)
+    }
+    return son
+  }
+  const [son1, son2] = await Promise.all([oyna(P[0], 'A'), oyna(P[1], null)])
+  rapor('iki oyuncu 20 soruyu bitirdi', son1?.finished === true && son2?.finished === true)
+  rapor("sorular 'MTA Etkinlik' dersinde ve 4 şıklı", dersler.size === 1 && dersler.has('MTA Etkinlik') && dortSik, [...dersler].join(','))
+  const { count: soruSayisi } = await admin.from('game_questions').select('*', { count: 'exact', head: true }).eq('game_id', gameId)
+  rapor('oyuna tam 20 soru atanmış', soruSayisi === 20, String(soruSayisi))
+  const { data: gq } = await admin.from('game_questions').select('question_id').eq('game_id', gameId)
+  const { data: gruplar } = await admin.from('mta_etkinlik').select('id, grup').in('id', (gq ?? []).map((r) => r.question_id))
+  const gorulen = (gruplar ?? []).map((r) => r.grup).filter((g): g is string => typeof g === 'string' && g.trim() !== '')
+  rapor('aynı gruptan en çok 1 soru', new Set(gorulen).size === gorulen.length, `${gorulen.length} gruplu soru`)
+  const hizSon = await bekleKosul(() => hostIzle.son?.game.status === 'finished' || hostIzle.son?.game.speedupAt === null, 1000)
+  rapor('2× hiç başlamadı (speedupAt null)', hizSon && hostIzle.son?.game.speedupAt === null && hostIzle.son?.game.speedupBy === null)
+
+  // Bitiş: host da, oyuncular da finishGame çağırabilir; XP yok
+  const sonucH = await H.finishGame(gameId)
+  rapor('host finishGame: 2 oyunculu sıralama', sonucH.ranking.length === 2 && sonucH.ranking[0].rank === 1, JSON.stringify(sonucH.ranking.map((r) => [r.displayName, r.score])))
+  const sonuc1 = await P[0].finishGame(gameId)
+  rapor('oyuncu finishGame: XP kazanımı 0, rütbe değişmedi', sonuc1.xpBreakdown.total === 0 && sonuc1.ranking.every((r) => r.xpGained === 0 && r.xpBefore === r.xpAfter && !r.rankedUp), JSON.stringify(sonuc1.xpBreakdown))
+  rapor('A’lar boş bırakandan önde değil/ayrımı puana göre', sonuc1.ranking[0].score >= sonuc1.ranking[1].score)
+  const stSonra = await Promise.all(P.map((a) => a.getMyStats()))
+  rapor(
+    'XP, galibiyet ve oynanan oyun sayısı değişmedi',
+    stSonra.every((s, i) => s.xp === xpOnce[i].xp && s.wins === xpOnce[i].wins && s.gamesPlayed === xpOnce[i].gamesPlayed),
+    JSON.stringify(stSonra.map((s) => [s.xp, s.wins, s.gamesPlayed])),
+  )
+  const { count: defterSayisi } = await admin.from('mistake_book').select('*', { count: 'exact', head: true }).in('user_id', idP)
+  rapor('yanlışlarım defterine yazılmadı', (defterSayisi ?? 0) === 0, String(defterSayisi))
+  const inc = await P[1].getGameReview(gameId)
+  rapor('getGameReview: 20 soru, defter 0', inc.items.length === 20 && inc.addedToNotebook === 0, `${inc.items.length} soru, defter ${inc.addedToNotebook}`)
+
+  // Sonuç tablosu (yalnızca host)
+  const sonuclar = await H.getEventResults(gameId)
+  const r0 = sonuclar.players[0]
+  rapor(
+    'getEventResults: 2 satır, sıralı, doğru/yanlış/boş toplamı 20',
+    sonuclar.players.length === 2 && r0.rank === 1 && sonuclar.players.every((r) => r.correct + r.wrong + r.blank === 20) && sonuclar.totalQuestions === 20 && sonuclar.code === code,
+    JSON.stringify(sonuclar.players.map((r) => [r.rank, r.displayName, r.score, r.correct, r.wrong, r.blank])),
+  )
+  const oyuncuSonuc = await hataMesaji(() => P[0].getEventResults(gameId))
+  rapor('oyuncu getEventResults göremez', oyuncuSonuc !== null, oyuncuSonuc ?? 'hata yok')
+}
+
 async function main() {
   const A = apiOlustur()
   const B = apiOlustur()
@@ -181,6 +294,8 @@ async function main() {
   rapor("oturumsuz getProfile → 'Oturum yok'", oturumHata === 'Oturum yok', oturumHata ?? 'hata yok')
   const oturumHata2 = await hataMesaji(() => oturumsuz.createGame('tyt'))
   rapor("oturumsuz createGame → 'Oturum yok'", oturumHata2 === 'Oturum yok', oturumHata2 ?? 'hata yok')
+
+  await etkinlikSenaryosu()
 }
 
 main()

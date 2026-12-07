@@ -1,0 +1,64 @@
+/* Quizora — Etkinlik modu (öğrenci telefonu). Yalnızca game.mod === 'etkinlik' ekranları kullanır;
+   normal modun hiçbir kuralına dokunmaz. Mobil öncelikli: 100dvh + safe-area, azaltılmış harekete uyumlu. */
+
+/* ---------- Lobi ---------- */
+.et-sayfa { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
+.et-sayfa > .ust-bar { flex: none; width: 100%; max-width: 520px; margin: 0 auto; }
+.et-sayac { flex: none; width: 100%; max-width: 520px; margin: 0 auto; padding: 4px 20px 0; }
+.et-sayac-sayi { margin-top: 4px; font: 600 20px/1.1 var(--font-baslik); color: var(--soluk); letter-spacing: -.02em; }
+.et-sayac-sayi b { font: 800 46px/1 var(--font-baslik); color: var(--burgundy); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.et-doluluk { margin-top: 10px; height: 6px; border-radius: 99px; background: rgba(112, 43, 58, .14); overflow: hidden; }
+.et-doluluk i { display: block; height: 100%; border-radius: inherit; background: var(--orange); transition: width .4s ease; }
+
+.et-izgara {
+  flex: 1 1 auto; min-height: 0; width: 100%; max-width: 520px; margin: 14px auto 0; padding: 4px 20px 16px; list-style: none;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; align-content: start;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+@media (min-width: 430px) { .et-izgara { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.et-kart { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 2px 7px; border-radius: 14px; background: #fff; border: 1.5px solid var(--cizgi); min-width: 0; animation: etGir .4s var(--zipla) both; }
+.et-kart .ad { max-width: 100%; padding: 0 4px; font: 600 11.5px/1.2 var(--font-govde); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.et-kart.ben { border-color: var(--orange); background: #FFF3EC; box-shadow: 0 0 0 3px rgba(241, 90, 36, .22); }
+.et-kart.ben .ad { color: var(--orange); font-weight: 800; }
+@keyframes etGir { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+
+.et-alt { flex: none; padding: 14px 20px calc(16px + var(--safe-alt)); background: linear-gradient(to bottom, rgba(245, 242, 237, 0), var(--cream) 30%); text-align: center; }
+.et-bekle { display: inline-flex; align-items: center; gap: 10px; font: 700 15px var(--font-baslik); color: var(--burgundy); }
+.et-bekle::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--orange); animation: etNabiz 1.4s ease-in-out infinite; }
+@keyframes etNabiz { 50% { opacity: .3; transform: scale(.7); } }
+.et-atildi { width: 100%; max-width: 520px; margin: 0 auto; padding: 24px 20px; }
+
+/* ---------- Oyun: canlı sıralama ---------- */
+.et-sira-rozet { display: inline-flex; align-items: baseline; gap: 5px; padding: 6px 12px; border-radius: 99px; background: var(--burgundy); color: var(--cream); font: 600 13px var(--font-govde); }
+.et-sira-rozet b { font: 800 17px/1 var(--font-baslik); color: #fff; font-variant-numeric: tabular-nums; }
+.et-rozet-satir { display: flex; justify-content: flex-end; padding: 6px 20px 0; }
+.et-siralama { margin: 16px 20px calc(28px + var(--safe-alt)); padding: 10px 12px 12px; border-radius: 16px; background: #fff; border: 1.5px solid var(--cizgi); box-shadow: var(--golge); }
+.et-sira-ust { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
+.et-sira-liste { position: relative; list-style: none; margin: 0; padding: 0; transition: height .3s ease; }
+.et-sira-satir { position: absolute; left: 0; right: 0; top: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 10px; transition: transform .3s ease-out; will-change: transform; }
+.et-sira-satir .no { width: 20px; font: 800 14px var(--font-baslik); color: var(--soluk); text-align: center; font-variant-numeric: tabular-nums; }
+.et-sira-satir.lider .no { color: var(--orange); }
+.et-sira-satir .ad { flex: 1; min-width: 0; font: 600 13.5px var(--font-govde); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.et-sira-satir .puan { font: 800 14px var(--font-baslik); color: var(--burgundy); font-variant-numeric: tabular-nums; }
+.et-sira-satir.ben { background: #FFF3EC; box-shadow: inset 0 0 0 1.5px var(--orange); }
+.et-sira-satir.ben .ad { font-weight: 800; }
+
+/* ---------- Bekleme (bitirdin) ---------- */
+.et-bekleme .et-sira-buyuk { margin-top: 14px; font: 600 18px var(--font-baslik); color: var(--ink); }
+.et-bekleme .et-sira-buyuk b { font: 800 40px/1 var(--font-baslik); color: var(--orange); font-variant-numeric: tabular-nums; }
+.et-bekleme .et-diger { display: inline-flex; align-items: center; gap: 8px; }
+.et-bekleme .et-diger::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); animation: etNabiz 1.4s ease-in-out infinite; }
+
+/* ---------- Sonuç ---------- */
+.et-nokta { text-align: center; color: var(--soluk); font: 800 18px/1 var(--font-baslik); letter-spacing: .3em; padding: 2px 0 6px; }
+
+/* Masaüstünde web.css sayfayı kaydırmasız kilitler; etkinlik öğrenci ekranları dikey akar */
+@media (min-width: 1024px) {
+  .et-sayfa { height: 100dvh; }
+  .et-izgara { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .et-kart, .et-bekle::before, .et-bekleme .et-diger::before { animation: none !important; }
+  .et-sira-satir, .et-sira-liste, .et-doluluk i { transition: none !important; }
+}
