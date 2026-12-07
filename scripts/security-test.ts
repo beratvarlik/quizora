@@ -952,7 +952,9 @@ async function testler(): Promise<void> {
   // ===== Etkinlik Modu (0015) =====
   const etkPin = String((await admin.from('app_settings').select('value').eq('key', 'etkinlik_pin').maybeSingle()).data?.value ?? '')
   let etkG = ''
+  let etkOncesiStat: Record<string, StatSatiri> = {}
   let etkKod = ''
+  etkOncesiStat = await statOku([A.id, B.id, C.id]) // önceki normal oyunlardan XP kalmış olabilir; etkinlik bunu değiştirmemeli
   await adim('E1. etkinlik lobisi pinsiz / yanlış pinle / anon ile açılamaz', async () => {
     const yanlis = [await mesaj(() => A.api.createEventGame('')), await mesaj(() => A.api.createEventGame(`${etkPin}x`)), await mesaj(() => A.api.createEventGame('000000'))]
     kontrol(yanlis.every((m) => m !== null), `pinsiz/yanlış pin kabul edildi: ${JSON.stringify(yanlis)}`)
@@ -987,7 +989,7 @@ async function testler(): Promise<void> {
     })
     await adim('E4. doğru şık hiçbir RPC çıktısında cevaptan önce yok (get_question, get_game, get_game_by_id, review)', async () => {
       const dogru = await dogruSiklariOku(etkG)
-      const yasak = /dogru|correct|aciklama|cozum/i
+      const yasak = /dogru|correct(?!_count)|aciklama|cozum/i // correct_count = oyuncunun doğru sayısı (sızıntı değil)
       const q = await B.client.rpc('get_question', { p_game_id: etkG, p_position: 0 })
       kontrol(!q.error, `get_question: ${q.error?.message}`)
       const sizan: string[] = []
@@ -1042,7 +1044,7 @@ async function testler(): Promise<void> {
       const kimse = await mesaj(() => C.api.getEventResults(etkG))
       kontrol(kimse !== null, 'oyuncu sonuçları okuyabildi')
       const stat = await statOku([A.id, B.id, C.id])
-      kontrol([A, B, C].every((x) => (stat[x.id]?.xp ?? 0) === 0 && (stat[x.id]?.games_played ?? 0) === 0), `XP/istatistik değişti: ${JSON.stringify(stat)}`)
+      kontrol([A, B, C].every((x) => JSON.stringify(stat[x.id]) === JSON.stringify(etkOncesiStat[x.id])), `XP/istatistik değişti: önce ${JSON.stringify(etkOncesiStat)} sonra ${JSON.stringify(stat)}`)
     })
   }
 }

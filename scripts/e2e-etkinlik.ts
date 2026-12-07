@@ -296,11 +296,13 @@ async function main(): Promise<void> {
   })
 
   await adim("3b. host joinGame yapamaz; oyuncu kick_player ve get_event_results çağıramaz", async () => {
+    olcumAcik = false // bilerek reddedilen çağrılar yük/hata sayısına girmesin
     const h = await hataMesaji(() => host.api.joinGame(code))
     kontrol(h === 'Sunucu yarışa katılamaz', `host joinGame: '${h}'`)
     const k = await hataMesaji(() => P[0].api.kickPlayer(gameId, P[1].id))
     const r = await hataMesaji(() => P[0].api.getEventResults(gameId))
     kontrol(k !== null && r !== null, `oyuncu kick='${k}' sonuç='${r}'`)
+    olcumAcik = true
   })
 
   if (!(await adim('4. host başlattı; geri sayım sonrası host soru çözemez', async () => {
@@ -308,8 +310,10 @@ async function main(): Promise<void> {
     const snap = await host.api.getGameByCode(code)
     kontrol(snap.game.status === 'playing' && !!snap.game.startedAt, `durum ${snap.game.status}`)
     await bekle(3400)
+    olcumAcik = false
     const q = await hataMesaji(() => host.api.getQuestion(gameId, 0))
     const s = await hataMesaji(() => host.api.submitAnswer(gameId, 0, 'A'))
+    olcumAcik = true
     kontrol(q !== null && s !== null, `host getQuestion='${q}' submitAnswer='${s}'`)
   }))) return
 
