@@ -5,9 +5,11 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js'
 import type {
   AnswerResult,
+  EventResults,
   GameInfo,
   GameResult,
   GameSnapshot,
+  GameMod,
   GameStatus,
   GlobalRow,
   Kategori,
@@ -46,6 +48,15 @@ interface HamHata {
   code?: string
 }
 
+// Sunucunun Türkçe fırlattığı mesajlar (P0001) olduğu gibi gösterilir. Etkinlik modundakiler burada açıkça
+// listelenir: sunucu metni değişirse arayüz metni sabit kalsın (anahtar: sunucu mesajının başı).
+const SUNUCU_MESAJLARI: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^Geçersiz etkinlik kodu/i, 'Geçersiz etkinlik kodu'],
+  [/^Sunucu yarışa katılamaz/i, 'Sunucu yarışa katılamaz'],
+  [/^Lobi dolu/i, 'Lobi dolu'],
+  [/^Bu lobiden çıkarıldın/i, 'Bu lobiden çıkarıldın'],
+]
+
 // RPC'lerin fırlattığı Türkçe mesajlar (P0001) olduğu gibi kalır; ağ ve oturum hataları çevrilir.
 function mesajCevir(h: HamHata): string {
   const kod = h.code ?? ''
@@ -55,6 +66,7 @@ function mesajCevir(h: HamHata): string {
   // Supabase Auth hız sınırı (ör. anonim giriş sınırı aşıldı): İngilizce mesaj yerine Türkçe
   if (/rate limit/i.test(h.message)) return 'Çok fazla deneme yapıldı, biraz bekleyip tekrar dene'
   if (kod === '' && AG_HATASI.test(h.message)) return BAGLANTI_HATASI
+  for (const [desen, metin] of SUNUCU_MESAJLARI) if (desen.test(h.message)) return metin
   return h.message
 }
 
@@ -94,6 +106,25 @@ interface HamOyun {
   total_questions: number
   is_public: boolean
   auto_start_at: string | null
+  mod: GameMod
+  max_players: number
+  hizlanma: boolean
+}
+
+interface HamEtkinlikSonuc {
+  code: string
+  status: GameStatus
+  total_questions: number
+  players: Array<{
+    rank: number
+    user_id: string
+    display_name: string
+    score: number
+    correct_count: number
+    wrong_count: number
+    blank_count: number
+    total_time_ms: number
+  }>
 }
 
 interface HamOyuncu {
@@ -267,6 +298,9 @@ function mapGameInfo(h: HamOyun): GameInfo {
     totalQuestions: h.total_questions,
     isPublic: h.is_public,
     autoStartAt: h.auto_start_at,
+    mod: h.mod,
+    maxPlayers: h.max_players,
+    hizlanma: h.hizlanma,
   }
 }
 
@@ -439,7 +473,7 @@ interface AbonelikAyari<T> {
   dinle: Array<{ table: string; filter?: string }>
   cek: () => Promise<T>
   cb: (veri: T) => void
-  debounceMs: number
+  debounceMs: number | ((sonVeri: T | null) => number) // işlev: son teslim edilen veriye göre
   yenilemeMs: number
 }
 
@@ -451,6 +485,7 @@ function abonelikKur<T>(a: AbonelikAyari<T>): Unsubscribe {
   let kanalNo = 0
   let istekNo = 0
   let teslimEdilen = 0
+  let sonVeri: T | null = null
   let debounceZamani: ReturnType<typeof setTimeout> | undefined
   let yenidenZamani: ReturnType<typeof setTimeout> | undefined
 
@@ -467,13 +502,14 @@ function abonelikKur<T>(a: AbonelikAyari<T>): Unsubscribe {
     }
     if (durdu || benim < teslimEdilen) return
     teslimEdilen = benim
+    sonVeri = veri
     a.cb(veri)
   }
 
   const planla = (): void => {
     if (durdu) return
     clearTimeout(debounceZamani)
-    debounceZamani = setTimeout(() => void yenile(), a.debounceMs)
+    debounceZamani = setTimeout(() => void yenile(), typeof a.debounceMs === 'function' ? a.debounceMs(sonVeri) : a.debounceMs)
   }
 
   const baglan = (): void => {
@@ -626,6 +662,34 @@ export function createApi(client: Istemci): QuizoraApi {
       return { gameId: h.game_id, code: h.code }
     },
 
+    async createEventGame(pin: string): Promise<{ gameId: string; code: string }> {
+      const h = await rpc<{ game_id: string; code: string }>(client, 'create_event_game', { p_pin: pin })
+      return { gameId: h.game_id, code: h.code }
+    },
+
+    async kickPlayer(gameId: string, userId: string): Promise<void> {
+      await rpc<null>(client, 'kick_player', { p_game_id: gameId, p_user_id: userId })
+    },
+
+    async getEventResults(gameId: string): Promise<EventResults> {
+      const h = await rpc<HamEtkinlikSonuc>(client, 'get_event_results', { p_game_id: gameId })
+      return {
+        code: h.code,
+        status: h.status,
+        totalQuestions: h.total_questions,
+        players: h.players.map((p) => ({
+          rank: p.rank,
+          userId: p.user_id,
+          displayName: p.display_name,
+          score: p.score,
+          correct: p.correct_count,
+          wrong: p.wrong_count,
+          blank: p.blank_count,
+          totalTimeMs: p.total_time_ms,
+        })),
+      }
+    },
+
     async joinGame(code: string): Promise<{ gameId: string }> {
       const h = await rpc<{ game_id: string }>(client, 'join_game', { p_code: code })
       return { gameId: h.game_id }
@@ -771,7 +835,8 @@ export function createApi(client: Istemci): QuizoraApi {
       }
     },
 
-    // Realtime olaylarında tam snapshot yeniden çekilir (50 ms debounce); 3 sn'de bir güvenlik ağı
+    // Realtime olaylarında tam snapshot yeniden çekilir (normalde 50 ms debounce); 3 sn'de bir güvenlik ağı.
+    // Etkinlikte (40 oyuncu + sahne) olay fırtınasını sönümlemek için 400 ms / 3 sn; mod ilk snapshot'tan öğrenilir.
     subscribeGame(gameId: string, cb: (s: GameSnapshot) => void): Unsubscribe {
       return abonelikKur<GameSnapshot>({
         client,
@@ -782,7 +847,7 @@ export function createApi(client: Istemci): QuizoraApi {
         ],
         cek: () => getGameById(gameId),
         cb,
-        debounceMs: 50,
+        debounceMs: (s) => (s?.game.mod === 'etkinlik' ? 400 : 50), // normal mod 50 ms kalır
         yenilemeMs: 3000,
       })
     },
