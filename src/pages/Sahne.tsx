@@ -78,12 +78,37 @@ function UstSerit({ baslik }: { baslik: string }) {
 // ---------------------------------------------------------------------
 // 1) Lobi
 // ---------------------------------------------------------------------
+const SURE_EN_AZ_SN = 60
+const SURE_EN_COK_SN = 3600
+const SURE_HAZIR_SN = [180, 300, 600, 900]
+function sureEtiketi(sn: number): string {
+  const d = Math.floor(sn / 60)
+  const s = sn % 60
+  return s === 0 ? `${d} dk` : `${d}:${String(s).padStart(2, '0')}`
+}
+
 function SahneLobi({ oyun, oyuncular }: { oyun: GameInfo; oyuncular: PlayerState[] }) {
   const [onay, setOnay] = useState<string | null>(null)
   const [mesgul, setMesgul] = useState(false)
   const [hata, setHata] = useState<string | null>(null)
+  const [bekleyenSn, setBekleyenSn] = useState<number | null>(null) // iyimser gösterim: sunucu yanıtlayana kadar
   const link = `${window.location.origin}/join/${oyun.code}?e=1`
   const yeterli = oyuncular.length >= 2
+  const sureSn = bekleyenSn ?? Math.round(oyun.durationMs / 1000)
+
+  async function sureAyarla(sn: number) {
+    const yeni = Math.min(SURE_EN_COK_SN, Math.max(SURE_EN_AZ_SN, sn))
+    if (yeni === sureSn) return
+    setHata(null)
+    setBekleyenSn(yeni)
+    try {
+      await api.setEventDuration(oyun.id, yeni)
+    } catch (e) {
+      setHata(hataMesaji(e))
+    } finally {
+      setBekleyenSn(null)
+    }
+  }
 
   async function cikar(id: string) {
     setHata(null)
@@ -130,6 +155,25 @@ function SahneLobi({ oyun, oyuncular }: { oyun: GameInfo; oyuncular: PlayerState
             {!yeterli && <small>En az 2 oyuncu gerekli</small>}
           </div>
         </div>
+        <div className="sh-sure">
+          <span className="sh-etiket">Yarış süresi</span>
+          <div className="kontrol">
+            <button type="button" aria-label="Süreyi 1 dakika azalt" disabled={sureSn <= SURE_EN_AZ_SN} onClick={() => void sureAyarla(sureSn - 60)}>
+              −
+            </button>
+            <b aria-live="polite">{sureEtiketi(sureSn)}</b>
+            <button type="button" aria-label="Süreyi 1 dakika artır" disabled={sureSn >= SURE_EN_COK_SN} onClick={() => void sureAyarla(sureSn + 60)}>
+              +
+            </button>
+          </div>
+          <div className="hazir">
+            {SURE_HAZIR_SN.map(sn => (
+              <button key={sn} type="button" className={sn === sureSn ? 'secili' : ''} onClick={() => void sureAyarla(sn)}>
+                {sn / 60} dk
+              </button>
+            ))}
+          </div>
+        </div>
         {hata && (
           <div className="sh-hata" role="alert">
             {hata}
@@ -170,8 +214,18 @@ function SahneLobi({ oyun, oyuncular }: { oyun: GameInfo; oyuncular: PlayerState
 // ---------------------------------------------------------------------
 const ILK_N = 10
 
-function Top10({ oyuncular, toplam }: { oyuncular: PlayerState[]; toplam: number }) {
-  const sirali = useMemo(() => rankPlayers(oyuncular), [oyuncular])
+// Sıralama her cevapta değişir; satırlar sürekli kayarsa birbirinin üstünden geçip okunmaz olur.
+// Bu yüzden tablo en çok bu aralıkta bir güncellenir: satırlar kayar, yerine oturur, sonra tekrar kayar.
+const TOP10_YENILE_MS = 2500
+function Top10({ oyuncular, toplam, noktaVar }: { oyuncular: PlayerState[]; toplam: number; noktaVar: boolean }) {
+  const guncel = useMemo(() => rankPlayers(oyuncular), [oyuncular])
+  const [sirali, setSirali] = useState(guncel)
+  const sonRef = useRef(guncel)
+  sonRef.current = guncel
+  useEffect(() => {
+    const t = window.setInterval(() => setSirali(sonRef.current), TOP10_YENILE_MS)
+    return () => window.clearInterval(t)
+  }, [])
   // Satır konumu yalnızca transform ile değişir: sıra değişince kayar (azaltılmış harekette geçiş yok)
   const gorunen = sirali.slice(0, ILK_N)
   return (
@@ -179,6 +233,11 @@ function Top10({ oyuncular, toplam }: { oyuncular: PlayerState[]; toplam: number
       <div className="sh-top-ust">
         <span className="sh-canli" />
         <span className="sh-etiket">Canlı sıralama · ilk {ILK_N}</span>
+        {noktaVar && (
+          <span className="sh-lejant" aria-label="Alttaki noktaların anlamı">
+            <i className="dogru" /> doğru <i className="yanlis" /> yanlış <i className="bos" /> boş
+          </span>
+        )}
       </div>
       <ol className="sh-top-liste" style={{ ['--n' as string]: ILK_N }}>
         {gorunen.map((p, i) => (
@@ -195,7 +254,7 @@ function Top10({ oyuncular, toplam }: { oyuncular: PlayerState[]; toplam: number
   )
 }
 
-function Ilerleme({ oyuncular, toplam }: { oyuncular: PlayerState[]; toplam: number }) {
+function Ilerleme({ oyuncular, toplam, sonuclar }: { oyuncular: PlayerState[]; toplam: number; sonuclar: Record<string, string> | null }) {
   return (
     <section className="sh-serit" aria-label="Oyuncu ilerlemeleri">
       {oyuncular.map(p => (
@@ -205,9 +264,14 @@ function Ilerleme({ oyuncular, toplam }: { oyuncular: PlayerState[]; toplam: num
             <span className="ad">{p.displayName}</span>
           </div>
           <div className="noktalar" aria-label={`${p.currentQ}/${toplam} soru`}>
-            {Array.from({ length: toplam }, (_, i) => (
-              <i key={i} className={i < p.currentQ ? 'd' : i === p.currentQ && !p.finished ? 's' : ''} />
-            ))}
+            {Array.from({ length: toplam }, (_, i) => {
+              const c = sonuclar?.[p.userId]?.[i]
+              // Sunucudan soru bazlı sonuç geldiyse gerçek renk; gelmediyse (eski şema) yalnızca ilerleme
+              const sinif = sonuclar
+                ? c === 'D' ? 'dogru' : c === 'Y' ? 'yanlis' : c === 'B' ? 'bos' : i === p.currentQ && !p.finished ? 's' : ''
+                : i < p.currentQ ? 'd' : i === p.currentQ && !p.finished ? 's' : ''
+              return <i key={i} className={sinif} />
+            })}
           </div>
         </div>
       ))}
@@ -336,6 +400,7 @@ export default function Sahne() {
   const [adim, setAdim] = useState(0) // podyum adımı: 0 bekle, 1 üçüncü, 2 ikinci, 3 davul, 4 birinci+konfeti, 5 tam tablo
   const [csvMesgul, setCsvMesgul] = useState(false)
   const [csvHata, setCsvHata] = useState<string | null>(null)
+  const [sonuclar, setSonuclar] = useState<Record<string, string> | null>(null) // userId → 'DYB-…'
   const kilit = useRef(false)
   const zamanlar = useRef<number[]>([])
 
@@ -346,6 +411,33 @@ export default function Sahne() {
   const toplam = oyun?.totalQuestions ?? 20
   const herkesBitti = oyuncular.length > 0 && oyuncular.every(p => p.finished)
   const sureBitti = sayac.phase === 'bitti'
+
+  // Soru bazlı sonuçlar (alt noktalar): yarış boyunca 2 sn'de bir host'a özel RPC'den. Alınamazsa (eski şema vb.)
+  // noktalar yalnızca ilerlemeyi gösterir.
+  const yarisSonucluk = host && durum === 'playing' && !sonuc
+  useEffect(() => {
+    if (!yarisSonucluk || !oyunId) return
+    let iptal = false
+    let mesgul = false
+    const al = async () => {
+      if (mesgul) return
+      mesgul = true
+      try {
+        const h = await api.getEventProgress(oyunId)
+        if (!iptal) setSonuclar(h)
+      } catch {
+        /* geçici hata: bir önceki görünüm kalır */
+      } finally {
+        mesgul = false
+      }
+    }
+    void al()
+    const t = window.setInterval(() => void al(), 2000)
+    return () => {
+      iptal = true
+      window.clearInterval(t)
+    }
+  }, [yarisSonucluk, oyunId])
 
   // Lobi müziği
   useEffect(() => {
@@ -472,8 +564,8 @@ export default function Sahne() {
               </div>
             )}
           </div>
-          <Top10 oyuncular={oyuncular} toplam={toplam} />
-          <Ilerleme oyuncular={oyuncular} toplam={toplam} />
+          <Top10 oyuncular={oyuncular} toplam={toplam} noktaVar={sonuclar !== null} />
+          <Ilerleme oyuncular={oyuncular} toplam={toplam} sonuclar={sonuclar} />
         </div>
       )}
 

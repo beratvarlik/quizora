@@ -557,6 +557,7 @@ interface IcOyun {
   zamanlayicilar: number[]
   saat: number | null
   atilan: Set<string> // etkinlik: kick_player ile atılanlar geri giremez
+  ilerleme: Map<string, string> // etkinlik: oyuncu → soru sonuç dizisi (D/Y/B)
   sonuc: { ranking: RankedPlayer[]; xp: Map<string, XpBreakdown> } | null
 }
 const oyunlar = new Map<string, IcOyun>()
@@ -672,6 +673,7 @@ function yeniOyun(kategori: Kategori, hostId: string, kod = kodUret()): IcOyun {
       hizlanma: !etkinlik,
     },
     atilan: new Set(),
+    ilerleme: new Map(),
     oyuncular: [],
     sorular: sorulariHazirla(kategori, sinav),
     dinleyiciler: new Set(),
@@ -1086,6 +1088,45 @@ export const api: QuizoraApi = {
     g.oyuncular = g.oyuncular.filter(o => o.id !== userId)
     g.atilan.add(userId)
     yayinla(g)
+  },
+
+  async setEventDuration(gameId, seconds) {
+    await ag()
+    const g = oyunBul(gameId)
+    if (g.info.mod !== 'etkinlik') throw new Error('Bu bir etkinlik oyunu değil')
+    if (g.info.hostId !== benimId()) throw new Error('Sadece host ayarlayabilir')
+    if (g.info.status !== 'lobby') throw new Error('Yarış başladı, süre değiştirilemez')
+    if (!(seconds >= 60 && seconds <= 3600)) throw new Error('Süre 1 ile 60 dakika arasında olmalı')
+    g.info.durationMs = Math.round(seconds) * 1000
+    yayinla(g)
+  },
+
+  async getEventProgress(gameId) {
+    await ag()
+    const g = oyunBul(gameId)
+    if (g.info.mod !== 'etkinlik') throw new Error('Bu bir etkinlik oyunu değil')
+    if (g.info.hostId !== benimId()) throw new Error('Sadece host görebilir')
+    const toplam = g.info.totalQuestions
+    const harita: Record<string, string> = {}
+    for (const o of g.oyuncular) {
+      // Mock: sayaçlardan türetilir; önceki sonuçlar sabit kalsın diye önbelleğe eklenerek uzatılır
+      let s = g.ilerleme.get(o.id) ?? ''
+      const d = [...s].filter(c => c === 'D').length
+      const y = [...s].filter(c => c === 'Y').length
+      const yeni: string[] = [
+        ...Array<string>(Math.max(0, o.correctCount - d)).fill('D'),
+        ...Array<string>(Math.max(0, o.wrongCount - y)).fill('Y'),
+        ...Array<string>(Math.max(0, o.currentQ - s.length - Math.max(0, o.correctCount - d) - Math.max(0, o.wrongCount - y))).fill('B'),
+      ]
+      for (let i = yeni.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[yeni[i], yeni[j]] = [yeni[j], yeni[i]]
+      }
+      s += yeni.join('')
+      g.ilerleme.set(o.id, s)
+      harita[o.id] = s.padEnd(toplam, '-').slice(0, toplam)
+    }
+    return harita
   },
 
   async getEventResults(gameId) {
