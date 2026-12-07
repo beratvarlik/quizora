@@ -4,6 +4,7 @@
 //   npx tsx scripts/e2e-sim.ts --oyuncu 5           (5 oyuncu; 2-5 arası)
 //   npx tsx scripts/e2e-sim.ts --kategori tyt       (yalnızca o kategori)
 //   npx tsx scripts/e2e-sim.ts --hizli              (oyuncular quickJoin ile girer; host olmadan startIfReady ile başlar)
+//   npx tsx scripts/e2e-sim.ts --etkinlik [--oyuncu 30] [--kategori mta]   (Etkinlik Modu: scripts/e2e-etkinlik.ts'e devreder; sınır 40)
 //   npx tsx scripts/e2e-sim.ts --bot                (tek insan + demo botlarla tam oyun; bot ayarlarını geçici açar ve geri alar)
 // Test soruları için önce: npx tsx scripts/seed-test-questions.ts
 import { config } from 'dotenv'
@@ -41,6 +42,14 @@ const SIKLAR: Secenek[] = ['A', 'B', 'C', 'D', 'E']
 function argumanOku(ad: string): string | undefined {
   const i = process.argv.indexOf(ad)
   return i >= 0 ? process.argv[i + 1] : undefined
+}
+
+// Etkinlik Modu: ayrı betiğe devret (oyuncu sınırı 40, kategori yalnızca 'mta')
+if (process.argv.includes('--etkinlik')) {
+  const { spawnSync } = await import('node:child_process')
+  const args = process.argv.slice(2).filter((a) => a !== '--etkinlik')
+  const r = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/e2e-etkinlik.ts', ...args], { stdio: 'inherit' })
+  process.exit(r.status ?? 1)
 }
 
 const oyuncuSayisi = Number(argumanOku('--oyuncu') ?? '2')
