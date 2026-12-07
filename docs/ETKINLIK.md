@@ -36,3 +36,34 @@ npx tsx scripts/import-questions.ts scripts/mta-etkinlik-sorulari.csv --dry-run
 npx tsx scripts/import-questions.ts scripts/mta-etkinlik-sorulari.csv
 npx tsx scripts/soru-durumu.ts      # "ETKİNLİK HAVUZU": soru ve farklı grup sayısı (≥ 20 gerekir)
 ```
+
+# Etkinlik günü — adım adım
+
+## Öncesi (bir gün önce)
+1. **Migration:** `0015_etkinlik_modu.sql` Supabase SQL Editor'de çalıştırılmış olmalı (0014'ten sonra). Kontrol: `npx tsx scripts/check-schema.ts`.
+2. **Sorular:** yukarıdaki "Sorular" adımlarıyla yükle; `soru-durumu.ts` → ETKİNLİK HAVUZU en az 20 FARKLI grup göstermeli.
+3. **PIN:** gör/değiştir (bölüm "PIN"). Sunucu kişiye yalnızca PIN'i ver.
+4. **Anonim giriş sınırı:** Supabase → Authentication → Rate Limits → "Anonymous sign-ins" değerini yükselt (ör. 500). Varsayılan IP başına saatte 30'dur; tüm öğrenciler aynı Wi-Fi'de (tek IP) olacağı için aşılırsa "Çok fazla deneme yapıldı" görülür.
+5. **Deneme:** `npx tsx scripts/e2e-sim.ts --etkinlik --oyuncu 30` (sınır yükseltildiyse) ve `npx tsx scripts/security-test.ts`.
+
+## Gün içinde
+1. Sunucu bilgisayarı projektöre bağla, tarayıcıda `<site>/etkinlik` aç (menüde görünmez). Giriş yoksa sunucu adı sorulur.
+2. PIN'i yaz → "Etkinlik lobisi aç". `/sahne/KOD` açılır; tam ekran düğmesiyle projeksiyona al (1920×1080 ve 1366×768 test edildi).
+3. Öğrenciler QR'ı okur ya da `/join/KOD` açar, ad + hazır avatar seçer (fotoğraf yüklenmez). Sahnede katılanlar görünür (en çok 40).
+4. Herkes katılınca "Yarışı başlat" (en az 2 oyuncu). 3-2-1 sonrası yarış 5 dakika sürer; herkes 20 soruyu bitirirse ya da süre dolarsa kendiliğinden biter.
+5. Bitişte podyum açılır, ardından tam tablo. "Sonuçları CSV indir": UTF-8 BOM'lu, `;` ayraçlı (Türkçe Excel'de doğrudan açılır).
+6. Ses: sağ üstteki hoparlör düğmesi. Tarayıcı ses için ilk tıklamayı bekleyebilir; sahneye bir kez tıkla.
+
+## Sorun giderme
+| Belirti | Çözüm |
+|---|---|
+| "Çok fazla deneme yapıldı, biraz bekleyip tekrar dene" | Anonim giriş hız sınırı doldu. Sınırı yükselt (yukarıda adım 4); en çok 1 saat içinde kendiliğinden açılır. Yeni giren öğrenciler etkilenir, oyundakiler etkilenmez. |
+| "Geçersiz etkinlik kodu" | PIN yanlış; `select value from app_settings where key='etkinlik_pin';` ile bak. |
+| "Bu kategori için yeterli soru yok: mta_etkinlik" | Havuzda 20'den az farklı grup var; soru yükle. |
+| Öğrenci lobide "Lobi dolu" görüyor | 40 kişi doldu. Gelmeyen/yanlış girenleri sahnede ✕ ile çıkar. |
+| Öğrencinin bağlantısı koptu | Sayfayı yenilemesi yeterli: oturum korunur, lobiye ya da kaldığı soruya döner. Yarış başladıktan sonra yeni katılım olmaz. Süre sunucuda işlediği için kopukluk süre kaybettirir. |
+| Sahne ekranı güncellenmiyor | Sahne sayfasını yenile (host oturumu korunur). Aynı tarayıcıdan açıldığından emin ol; başka tarayıcı/gizli pencere farklı host olur ve "Bu ekran yalnızca sunucu içindir" der. |
+| Yanlış kişi girdi | Lobide kartındaki ✕ → "Çıkar". Atılan aynı lobiye geri giremez ("Bu lobiden çıkarıldın"). Yarış başladıktan sonra çıkarılamaz. |
+| Süre doldu ama podyum gelmedi | Sahne `finish_game`'i otomatik dener; gelmezse "Tam sıralamayı göster →" ya da sayfa yenile (`finish_game` idempotenttir). |
+| CSV'de Türkçe karakter bozuk | Dosyayı çift tıkla aç (BOM var). "Metinden içe aktar" kullanıyorsan kodlamayı UTF-8 seç. |
+

@@ -81,6 +81,14 @@ Oyun tabloları: profiles, games, game_players, game_questions, answers, global_
 - `get_my_stats()`: çağıranın XP/rank özeti (satır yoksa 0 ile oluşturur). Tüm RPC'ler oturum ister (anon çağıramaz); iç yardımcılar (`min_players`, `remaining_ms`, `question_label`, `game_snapshot`) istemciye kapalıdır.
 - Soru tablolarına ve `answers`/`game_questions`'a istemci erişimi YOKTUR (RLS açık, policy yok, yetki alınmış); `player_stats`, `rank_tiers`, `global_scores`, `games`, `game_players` istemciye yalnızca okunur.
 
+## Etkinlik modu (MTA öğrenci etkinliği)
+Normal oyundan ayrı mod; normal mod (5 kişi, 10 soru, 120 sn, 2×, XP) DEĞİŞMEZ. Ayrıntı ve etkinlik günü rehberi: `docs/ETKINLIK.md`.
+- **Kurallar:** `games.kategori='mta'`, `games.mod='etkinlik'`; `mta_etkinlik` havuzundan 20 soru (aynı `grup`tan en çok 1); 300 sn; en çok 40 oyuncu; 2× kapalı; puan formülü aynı; herkese açık değil, otomatik başlamaz (`quick_join` girmez). Host (sahne cihazı) oyuncu değildir, `game_players`'a eklenmez. XP, `player_stats`, `mistake_book`, performans ve günlük görevler YAZILMAZ.
+- **Yeni sütunlar/tablo:** `games.mod` (`normal`/`etkinlik`), `games.max_players` (normalde 5, etkinlikte 40), `games.hizlanma` (etkinlikte false); `mta_etkinlik` (soru havuzu, 4 şık, `grup`); `app_settings.etkinlik_pin`.
+- **Yeni RPC'ler:** `create_event_game(p_pin)`, `kick_player(game_id, user_id)`, `get_event_results(game_id)` (yalnızca host). Etkinlik için uyarlananlar: `join_game`, `start_game`, `get_game`/`get_game_by_id`, `submit_answer`, `finish_game`, `leave_game`, `get_game_review`.
+- **Ekranlar:** öğrenci telefonu (`?e=1` profil, 40 kişilik lobi, 20 soru, kısa canlı sıralama, sonuç + inceleme); host projeksiyonu `/etkinlik` (PIN) ve `/sahne/:code` (lobi, geri sayım, yarış, podyum, tam tablo, CSV).
+- **Testler:** `scripts/e2e-etkinlik.ts` (`e2e-sim.ts --etkinlik`), `security-test.ts` E1–E6, `api-smoke.ts` etkinlik senaryosu; hepsi `scripts/hepsi.ts` içinde.
+
 ## Migration'lar (Supabase SQL Editor'de bu sırayla, hepsi yeniden çalıştırılabilir)
 | Dosya | İçerik |
 |---|---|
