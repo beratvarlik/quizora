@@ -6,6 +6,7 @@ import Button from '../components/Button'
 import Cip from '../components/Cip'
 import DevreHatlari from '../components/DevreHatlari'
 import { BaglantiBandi, HataEkrani, Yukleniyor } from '../components/Durum'
+import EtkinlikLobi, { EtkinlikAtildi } from '../components/EtkinlikLobi'
 import { BaslamaHalkasi, Radar } from '../components/HizliBekleme'
 import { IkGeri, IkKopya, IkSimsek, IkTik } from '../components/Ikon'
 import KademeRozet from '../components/KademeRozet'
@@ -62,7 +63,7 @@ function sureYaz(ms: number): string {
 export default function Lobi() {
   const { code = '' } = useParams()
   const git = useNavigate()
-  const { snapshot, me, userId, offsetMs, loading, error } = useGame(code)
+  const { snapshot, me, userId, offsetMs, loading, error, erisimYok } = useGame(code)
   const sayac = useCountdown(snapshot?.game, offsetMs)
   const [kopyalandi, setKopyalandi] = useState(false)
   const [hata, setHata] = useState<string | null>(null)
@@ -81,15 +82,16 @@ export default function Lobi() {
   }, [oyunId, baslangicZamani, sayac.phase, offsetMs, baslangicPlanla])
   // Lobiye oyuncu katılınca "pop" + (herkese açık lobide) halka parlaması
   const oyuncuSayisi = snapshot?.players.length ?? 0
+  const etkinlik = oyun?.mod === 'etkinlik' // etkinlikte her katılımda pop sesi çalmaz (40 kişi)
   const oncekiSayi = useRef<number | null>(null)
   const [flas, setFlas] = useState(0)
   useEffect(() => {
-    if (oncekiSayi.current !== null && oyuncuSayisi > oncekiSayi.current) {
+    if (oncekiSayi.current !== null && oyuncuSayisi > oncekiSayi.current && !etkinlik) {
       efekt('pop')
       setFlas(f => f + 1)
     }
     oncekiSayi.current = oyuncuSayisi
-  }, [oyuncuSayisi, efekt])
+  }, [oyuncuSayisi, efekt, etkinlik])
   const katilmaLinki = `${window.location.origin}/join/${oyun?.code ?? code}`
 
   // Geri sayım bitince oyuna, oyun bitmişse sonuca geç.
@@ -214,6 +216,22 @@ export default function Lobi() {
 
   if (loading) return <Yukleniyor />
   if (error || !snapshot || !oyun) return <HataEkrani mesaj={error ?? 'Lobi bulunamadı.'} />
+  // Etkinlik: öğrenci lobisi ayrı ekran; host seni çıkardıysa (kick) "Lobiden çıkarıldın"
+  if (oyun.mod === 'etkinlik') {
+    if (!me || erisimYok) return <EtkinlikAtildi />
+    return (
+      <EtkinlikLobi
+        oyuncular={snapshot.players}
+        userId={userId}
+        maxPlayers={oyun.maxPlayers}
+        geriSayim={sayac.phase === 'gerisayim' ? sayac.geriSayim : null}
+        onGeri={() => {
+          api.leaveGame(oyun.id).catch(() => {})
+          git('/menu')
+        }}
+      />
+    )
+  }
   if (!me) return <HataEkrani mesaj="Bu lobide değilsin. Kodla katılmayı dene." />
 
   const host = oyun.hostId === userId

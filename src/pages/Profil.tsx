@@ -25,6 +25,7 @@ export default function Profil() {
   const git = useNavigate()
   const [params] = useSearchParams()
   const sonra = sonrakiYol(params.get('sonra'))
+  const etkinlik = /[?&]e=1(&|$)/.test(sonra) // etkinlik daveti: fotoğraf yükleme yok, yalnızca hazır avatar
   const { profile, loading } = useSession()
 
   const [ad, setAd] = useState('')
@@ -153,11 +154,15 @@ export default function Profil() {
         <div className="mt-3 px-5 pf-izgara">
           <AvatarSecici secili={foto || fotoUrl ? null : avatar} onSec={avatarSec} />
         </div>
-        <button type="button" className="yukle-btn" aria-pressed={Boolean(fotoUrl)} onClick={() => dosya.current?.click()}>
-          <IkKamera />
-          {fotoUrl ? 'Fotoğrafı değiştir' : 'Fotoğraf yükle'}
-        </button>
-        <input ref={dosya} type="file" accept="image/*" hidden onChange={dosyaSec} />
+        {!etkinlik && (
+          <>
+            <button type="button" className="yukle-btn" aria-pressed={Boolean(fotoUrl)} onClick={() => dosya.current?.click()}>
+              <IkKamera />
+              {fotoUrl ? 'Fotoğrafı değiştir' : 'Fotoğraf yükle'}
+            </button>
+            <input ref={dosya} type="file" accept="image/*" hidden onChange={dosyaSec} />
+          </>
+        )}
 
         <div className="alan">
           <label className="etiket" htmlFor="ad-in">
