@@ -247,7 +247,7 @@ type Konu = PerformanceStats['byTopic'][number]
 export const DIGER = 'Diğer'
 
 const KATEGORI_ADI: Record<Kategori, string> = {
-  sayisal: 'Sayısal', esit_agirlik: 'Eşit Ağırlık', sozel: 'Sözel', tyt: 'TYT', lgs_sozel: 'LGS Sözel', lgs_sayisal: 'LGS Sayısal',
+  sayisal: 'Sayısal', esit_agirlik: 'Eşit Ağırlık', sozel: 'Sözel', tyt: 'TYT', lgs_sozel: 'LGS Sözel', lgs_sayisal: 'LGS Sayısal', mta: 'MTA Etkinlik',
 }
 
 /** Dersin en çok çıktığı yarış kategorisi (programdaki "1 Sayısal yarış" için). */
