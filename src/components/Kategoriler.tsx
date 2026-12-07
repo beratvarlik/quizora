@@ -22,7 +22,7 @@ const KISA_AD: Record<Kategori, string> = {
   mta: 'MTA Etkinlik',
 }
 /** "LGS · Sözel" / "YKS · Sayısal" */
-export const sinavEtiketi = (k: Kategori) => `${k.startsWith('lgs_') ? 'LGS' : 'YKS'} · ${KISA_AD[k] ?? k}`
+export const sinavEtiketi = (k: Kategori) => (k === 'mta' ? KISA_AD.mta : `${k.startsWith('lgs_') ? 'LGS' : 'YKS'} · ${KISA_AD[k] ?? k}`)
 
 /** Sınava göre şık harfleri: LGS 4 şık (A–D), YKS 5 şık (A–E). */
 export const sinavHarfleri = (sinav: Sinav): Array<'A' | 'B' | 'C' | 'D' | 'E'> => (sinav === 'lgs' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'])

@@ -37,7 +37,8 @@ function Ampul() {
  * Sonuç ekranı "Soruları incele": 10 soruluk kutusuz şerit (doğru / yanlış / boş), filtre çipleri ve
  * seçili sorunun inceleme kartı (doğru şık, senin cevabın, "Neden doğru?"). Kart yana kaydırılarak da geçilir.
  */
-export default function SoruInceleme({ veri, acilacak }: { veri: IncelemeVerisi; acilacak?: { position: number; n: number } | null }) {
+/** `beklenen`: yüklenirken gösterilecek iskelet sayısı (soru sayısı; etkinlikte 20). */
+export default function SoruInceleme({ veri, acilacak, beklenen = 10 }: { veri: IncelemeVerisi; acilacak?: { position: number; n: number } | null; beklenen?: number }) {
   const { liste, eklenen: defter, hata, tekrar } = veri
   const [filtre, setFiltre] = useState<Filtre>('tumu')
   const [secili, setSecili] = useState<number | null>(null)
@@ -117,7 +118,7 @@ export default function SoruInceleme({ veri, acilacak }: { veri: IncelemeVerisi;
     for (const x of sirali) if (durumu(x) === 'bos' && bosHak > 0) (k.add(x.position), bosHak--)
     return k
   }, [liste, defter])
-  const toplam = liste?.length ?? 10
+  const toplam = liste?.length ?? beklenen
 
   return (
     <section className="inceleme" aria-label="Soruları incele" ref={bolum}>
@@ -149,7 +150,7 @@ export default function SoruInceleme({ veri, acilacak }: { veri: IncelemeVerisi;
         </div>
       ) : !liste ? (
         <ol className="inc-serit iskelet" aria-label="Yükleniyor">
-          {Array.from({ length: 10 }, (_, i) => (
+          {Array.from({ length: beklenen }, (_, i) => (
             <li key={i}>
               <span className="inc-no" />
               <small>&nbsp;</small>
