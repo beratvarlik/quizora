@@ -2,7 +2,7 @@
 // Kullanım:
 //   npx tsx scripts/hepsi.ts            (çıktılar toplanır; yalnızca kalan adımın çıktısı gösterilir)
 //   npx tsx scripts/hepsi.ts --canli    (her adımın çıktısı canlı akar)
-// Süre: yaklaşık 8-12 dakika. Önce: npx tsx scripts/seed-test-questions.ts (24 tabloda soru olmalı)
+// Süre: yaklaşık 12-18 dakika. Önce: npx tsx scripts/seed-test-questions.ts (24 tabloda soru olmalı)
 import { spawn } from 'node:child_process'
 
 interface Adim {
@@ -21,6 +21,7 @@ const ADIMLAR: Adim[] = [
   { ad: 'e2e-sim (5 oyuncu)', dosya: 'e2e-sim.ts', args: ['--oyuncu', '5'], zamanAsimiMs: 8 * DAKIKA },
   { ad: 'e2e-sim --hizli (Hemen Katıl, 3 oyuncu, tyt)', dosya: 'e2e-sim.ts', args: ['--hizli', '--oyuncu', '3', '--kategori', 'tyt'], zamanAsimiMs: 8 * DAKIKA },
   { ad: 'e2e-sim --bot (demo botları, 1 insan)', dosya: 'e2e-sim.ts', args: ['--bot'], zamanAsimiMs: 5 * DAKIKA },
+  { ad: 'e2e-sim --etkinlik (30 oyuncu, mta, yük ölçümü)', dosya: 'e2e-sim.ts', args: ['--etkinlik', '--oyuncu', '30'], zamanAsimiMs: 10 * DAKIKA },
   { ad: 'security-test', dosya: 'security-test.ts', args: [], zamanAsimiMs: 6 * DAKIKA },
   { ad: 'soru-durumu', dosya: 'soru-durumu.ts', args: [], zamanAsimiMs: 3 * DAKIKA },
 ]
@@ -84,7 +85,7 @@ function calistir(adim: Adim): Promise<Sonuc> {
 }
 
 async function main(): Promise<void> {
-  console.log(`${ADIMLAR.length} adım çalışacak (yaklaşık 8-12 dakika)...\n`)
+  console.log(`${ADIMLAR.length} adım çalışacak (yaklaşık 12-18 dakika)...\n`)
   const sonuclar: Sonuc[] = []
   for (const adim of ADIMLAR) {
     console.log(`>>> ${adim.ad}`)
