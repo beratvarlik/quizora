@@ -1131,6 +1131,27 @@ export const api: QuizoraApi = {
       yayinla(g)
       return { gameId: g.info.id }
     }
+    // Etkinlik demosu (arayüz geliştirmesi): QZ-ETKN → 29 sahte oyunculu lobi, sunucu ~20 sn sonra başlatır;
+    // QZ-KICK → aynı lobi, ~6 sn sonra sunucu seni lobiden çıkarır. Başlatma/atma sunucu (bot host) tarafından yapılır.
+    if (temiz === 'QZ-ETKN' || temiz === 'QZ-KICK') {
+      const host = botUret(new Set())
+      const g = yeniOyun('mta', host.id, temiz)
+      for (let i = 0; i < ETKINLIK_SAHTE_OYUNCU - 1; i++) etkinlikBotEkle(g)
+      oyuncuEkle(g, { id: p.id, bot: false, ad: p.displayName, avatarKey: p.avatarKey, photoUrl: p.photoUrl })
+      yayinla(g)
+      if (temiz === 'QZ-KICK') {
+        zamanla(g, 6000, () => {
+          g.oyuncular = g.oyuncular.filter(o => o.id !== p.id)
+          g.atilan.add(p.id)
+          yayinla(g)
+        })
+      } else {
+        zamanla(g, 20_000, () => {
+          if (g.info.status === 'lobby') baslat(g)
+        })
+      }
+      return { gameId: g.info.id }
+    }
     // Bilinmeyen kod: botun kurduğu sahte bir lobi; bot 5 sn sonra başlatır.
     const host = botUret(new Set())
     const g = yeniOyun(sec<Kategori>(['sayisal', 'esit_agirlik', 'sozel', 'tyt', 'lgs_sozel', 'lgs_sayisal']), host.id, temiz)
