@@ -948,6 +948,103 @@ async function testler(): Promise<void> {
     kontrol(!!r7.error, 'anon avatars kovasına yükleyebildi!')
     return '7 deneme'
   })
+
+  // ===== Etkinlik Modu (0015) =====
+  const etkPin = String((await admin.from('app_settings').select('value').eq('key', 'etkinlik_pin').maybeSingle()).data?.value ?? '')
+  let etkG = ''
+  let etkKod = ''
+  await adim('E1. etkinlik lobisi pinsiz / yanlış pinle / anon ile açılamaz', async () => {
+    const yanlis = [await mesaj(() => A.api.createEventGame('')), await mesaj(() => A.api.createEventGame(`${etkPin}x`)), await mesaj(() => A.api.createEventGame('000000'))]
+    kontrol(yanlis.every((m) => m !== null), `pinsiz/yanlış pin kabul edildi: ${JSON.stringify(yanlis)}`)
+    const r = await anon.rpc('create_event_game', { p_pin: etkPin })
+    kontrol(yetkiHatasi(r.error), `anon create_event_game: ${r.error?.message ?? 'BAŞARILI'}`)
+    const { count } = await admin.from('games').select('*', { count: 'exact', head: true }).eq('mod', 'etkinlik').eq('host_id', A.id)
+    kontrol(count === 0, `${count} etkinlik oyunu oluştu`)
+    return '3 yanlış pin + anon'
+  })
+  if (await adim('E2. doğru pinle lobi açılır; host oyuncu değil, host joinGame/getQuestion/submitAnswer yapamaz', async () => {
+    const o = await A.api.createEventGame(etkPin)
+    etkG = o.gameId
+    etkKod = o.code
+    oyunlar.push(etkG)
+    const { count } = await admin.from('game_players').select('*', { count: 'exact', head: true }).eq('game_id', etkG)
+    kontrol(count === 0, `host game_players'a eklendi (${count})`)
+    await B.api.joinGame(etkKod)
+    await C.api.joinGame(etkKod)
+    await A.api.startGame(etkG)
+    await bekle(3400)
+    const sonuc = await Promise.all([mesaj(() => A.api.joinGame(etkKod)), mesaj(() => A.api.getQuestion(etkG, 0)), mesaj(() => A.api.submitAnswer(etkG, 0, 'A'))])
+    kontrol(sonuc.every((m) => m !== null), `host işlemleri kabul edildi: ${JSON.stringify(sonuc)}`)
+    const { count: ans } = await admin.from('answers').select('*', { count: 'exact', head: true }).eq('game_id', etkG).eq('user_id', A.id)
+    kontrol(ans === 0, `host için ${ans} cevap yazıldı`)
+    return etkKod
+  })) {
+    await adim('E3. oyuncu kick_player ve get_event_results çağıramaz; üye olmayan da okuyamaz', async () => {
+      const m = await Promise.all([mesaj(() => B.api.kickPlayer(etkG, C.id)), mesaj(() => B.api.getEventResults(etkG)), mesaj(() => D.api.getEventResults(etkG)), mesaj(() => D.api.kickPlayer(etkG, C.id))])
+      kontrol(m.every((x) => x !== null), `yetkisiz çağrı kabul edildi: ${JSON.stringify(m)}`)
+      const { count } = await admin.from('game_players').select('*', { count: 'exact', head: true }).eq('game_id', etkG)
+      kontrol(count === 2, `oyuncu sayısı ${count} (beklenen 2)`)
+    })
+    await adim('E4. doğru şık hiçbir RPC çıktısında cevaptan önce yok (get_question, get_game, get_game_by_id, review)', async () => {
+      const dogru = await dogruSiklariOku(etkG)
+      const yasak = /dogru|correct|aciklama|cozum/i
+      const q = await B.client.rpc('get_question', { p_game_id: etkG, p_position: 0 })
+      kontrol(!q.error, `get_question: ${q.error?.message}`)
+      const sizan: string[] = []
+      const tara = (ad: string, veri: unknown) => {
+        const anahtarlar: string[] = []
+        const yuru = (v: unknown): void => {
+          if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { anahtarlar.push(k); yuru(x) }
+        }
+        yuru(veri)
+        const bulunan = anahtarlar.filter((k) => yasak.test(k))
+        if (bulunan.length) sizan.push(`${ad}: ${bulunan.join(',')}`)
+      }
+      tara('get_question', q.data)
+      for (const [ad, args] of [['get_game', { p_code: etkKod }], ['get_game_by_id', { p_game_id: etkG }], ['game_snapshot', { p_game_id: etkG }]] as const) {
+        const r = await B.client.rpc(ad, args)
+        if (!r.error) tara(ad, r.data)
+      }
+      const inc = await mesaj(() => B.api.getGameReview(etkG))
+      kontrol(inc !== null, 'bitmeden get_game_review açıldı')
+      // Cevaplamadığım sorunun doğrusu: 1. soruyu istemeden 2. soruyu istemek de kapalı olmalı (sıralı akış)
+      const ileri = await mesaj(() => B.api.getQuestion(etkG, 5))
+      kontrol(ileri !== null, 'sırayı atlayıp 5. soru istenebildi')
+      kontrol(sizan.length === 0, `sızıntı: ${sizan.join(' | ')}`)
+      const yanit = await B.api.submitAnswer(etkG, 0, dogru[0] === 'A' ? 'B' : 'A')
+      kontrol(yanit.correctOption === dogru[0], 'doğru şık cevap sonrasında bile yanlış döndü')
+      return 'cevaptan önce sızıntı yok'
+    })
+    await adim('E5. etkinlik lobisine quick_join ile girilemez; 40 kişilik sınır "Lobi dolu"', async () => {
+      const r = await Promise.all([mesaj(() => D.api.quickJoin('mta' as never)), mesaj(() => D.api.quickJoin('tyt'))])
+      const { count } = await admin.from('game_players').select('*', { count: 'exact', head: true }).eq('game_id', etkG).eq('user_id', D.id)
+      kontrol(count === 0, 'quick_join etkinlik lobisine soktu')
+      const { data: lobi } = await admin.from('games').select('id').eq('mod', 'etkinlik').eq('is_public', true)
+      kontrol((lobi ?? []).length === 0, 'herkese açık etkinlik oyunu var')
+      // Yeni lobi: kapasiteyi 2'ye indirip 3. oyuncuyu dene (41. oyuncuyla aynı kod yolu; 41 anonim oturum açmamak için)
+      const o = await A.api.createEventGame(etkPin)
+      oyunlar.push(o.gameId)
+      const { data: max } = await admin.from('games').select('max_players').eq('id', o.gameId).single()
+      kontrol(max?.max_players === 40, `max_players ${max?.max_players} (beklenen 40)`)
+      await admin.from('games').update({ max_players: 2 }).eq('id', o.gameId)
+      await D.api.joinGame(o.code)
+      await E.api.joinGame(o.code)
+      const dolu = await mesaj(() => F.api.joinGame(o.code))
+      kontrol(dolu === 'Lobi dolu', `3. oyuncu: '${dolu}'`)
+      return `quick_join engelli: ${r.map((x) => x ?? 'girdi').join(' / ')}`
+    })
+    await adim('E6. etkinlik bittikten sonra: finish_game herkese idempotent, get_event_results yalnız host, XP yok', async () => {
+      await sureyiBitir(etkG)
+      const [a, b] = await Promise.all([A.api.finishGame(etkG), B.api.finishGame(etkG)])
+      kontrol(JSON.stringify(a.ranking) === JSON.stringify(b.ranking), 'finish_game sonuçları farklı')
+      const e = await A.api.getEventResults(etkG)
+      kontrol(e.players.length === 2, `${e.players.length} satır`)
+      const kimse = await mesaj(() => C.api.getEventResults(etkG))
+      kontrol(kimse !== null, 'oyuncu sonuçları okuyabildi')
+      const stat = await statOku([A.id, B.id, C.id])
+      kontrol([A, B, C].every((x) => (stat[x.id]?.xp ?? 0) === 0 && (stat[x.id]?.games_played ?? 0) === 0), `XP/istatistik değişti: ${JSON.stringify(stat)}`)
+    })
+  }
 }
 
 // =====================================================================
