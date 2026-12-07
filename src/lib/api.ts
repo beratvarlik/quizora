@@ -473,6 +473,7 @@ interface AbonelikAyari<T> {
   dinle: Array<{ table: string; filter?: string }>
   cek: () => Promise<T>
   cb: (veri: T) => void
+  hataCb?: (mesaj: string) => void
   debounceMs: number | ((sonVeri: T | null) => number) // işlev: son teslim edilen veriye göre
   yenilemeMs: number
 }
@@ -498,6 +499,7 @@ function abonelikKur<T>(a: AbonelikAyari<T>): Unsubscribe {
     } catch (e) {
       // Geçici hata: sonraki olay veya periyodik yenileme yeniden dener
       console.warn(`[${a.etiket}] durum alınamadı:`, e instanceof Error ? e.message : e)
+      if (!durdu) a.hataCb?.(e instanceof Error ? e.message : String(e))
       return
     }
     if (durdu || benim < teslimEdilen) return
@@ -837,7 +839,7 @@ export function createApi(client: Istemci): QuizoraApi {
 
     // Realtime olaylarında tam snapshot yeniden çekilir (normalde 50 ms debounce); 3 sn'de bir güvenlik ağı.
     // Etkinlikte (40 oyuncu + sahne) olay fırtınasını sönümlemek için 400 ms / 3 sn; mod ilk snapshot'tan öğrenilir.
-    subscribeGame(gameId: string, cb: (s: GameSnapshot) => void): Unsubscribe {
+    subscribeGame(gameId: string, cb: (s: GameSnapshot) => void, onHata?: (mesaj: string) => void): Unsubscribe {
       return abonelikKur<GameSnapshot>({
         client,
         etiket: 'subscribeGame',
@@ -847,6 +849,7 @@ export function createApi(client: Istemci): QuizoraApi {
         ],
         cek: () => getGameById(gameId),
         cb,
+        hataCb: onHata,
         debounceMs: (s) => (s?.game.mod === 'etkinlik' ? 400 : 50), // normal mod 50 ms kalır
         yenilemeMs: 3000,
       })

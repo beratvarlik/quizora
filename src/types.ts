@@ -104,6 +104,6 @@ export interface QuizoraApi {
   getPerformance(opts?: { exam?: Sinav; days?: number }): Promise<PerformanceStats>; // days: 1-365, varsayılan 30
   getDailyTasks(): Promise<DailyTasks>;
   claimDailyTask(taskId: string): Promise<ClaimResult>; // taskId: günün görevi ya da 'bonus'
-  subscribeGame(gameId: string, cb: (s: GameSnapshot) => void): Unsubscribe;
+  subscribeGame(gameId: string, cb: (s: GameSnapshot) => void, onHata?: (mesaj: string) => void): Unsubscribe; // onHata: yenileme başarısız olunca (ör. 'Bu oyuna erişimin yok' = atıldın)
   subscribeGlobalLeaderboard(cb: (rows: GlobalRow[]) => void): Unsubscribe;
 }
