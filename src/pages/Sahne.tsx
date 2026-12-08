@@ -214,19 +214,10 @@ function SahneLobi({ oyun, oyuncular }: { oyun: GameInfo; oyuncular: PlayerState
 // ---------------------------------------------------------------------
 const ILK_N = 10
 
-// Sıralama her cevapta değişir; satırlar sürekli kayarsa birbirinin üstünden geçip okunmaz olur.
-// Bu yüzden tablo en çok bu aralıkta bir güncellenir: satırlar kayar, yerine oturur, sonra tekrar kayar.
-const TOP10_YENILE_MS = 2500
 function Top10({ oyuncular, toplam, noktaVar }: { oyuncular: PlayerState[]; toplam: number; noktaVar: boolean }) {
-  const guncel = useMemo(() => rankPlayers(oyuncular), [oyuncular])
-  const [sirali, setSirali] = useState(guncel)
-  const sonRef = useRef(guncel)
-  sonRef.current = guncel
-  useEffect(() => {
-    const t = window.setInterval(() => setSirali(sonRef.current), TOP10_YENILE_MS)
-    return () => window.clearInterval(t)
-  }, [])
-  // Satır konumu yalnızca transform ile değişir: sıra değişince kayar (azaltılmış harekette geçiş yok)
+  // Her oyuncunun cevabı geldiği anda sıralama güncellenir (veri akışı zaten api'de sınırlanır).
+  // Satırlar normal akışta sırayla dizilir (kayma animasyonu yok): birbirinin üstüne binemez.
+  const sirali = useMemo(() => rankPlayers(oyuncular), [oyuncular])
   const gorunen = sirali.slice(0, ILK_N)
   return (
     <section className="sh-top" aria-label="Canlı ilk 10">
@@ -239,9 +230,9 @@ function Top10({ oyuncular, toplam, noktaVar }: { oyuncular: PlayerState[]; topl
           </span>
         )}
       </div>
-      <ol className="sh-top-liste" style={{ ['--n' as string]: ILK_N }}>
+      <ol className="sh-top-liste">
         {gorunen.map((p, i) => (
-          <li key={p.userId} className={`sh-satir${i === 0 ? ' lider' : ''}${p.finished ? ' bitti' : ''}`} style={{ ['--i' as string]: i }}>
+          <li key={p.userId} className={`sh-satir${i === 0 ? ' lider' : ''}${p.finished ? ' bitti' : ''}`}>
             <span className="no">{p.rank}</span>
             <Av p={p} boyut={48} />
             <span className="ad">{p.displayName}</span>

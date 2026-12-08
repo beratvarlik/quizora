@@ -510,8 +510,13 @@ function abonelikKur<T>(a: AbonelikAyari<T>): Unsubscribe {
 
   const planla = (): void => {
     if (durdu) return
-    clearTimeout(debounceZamani)
-    debounceZamani = setTimeout(() => void yenile(), typeof a.debounceMs === 'function' ? a.debounceMs(sonVeri) : a.debounceMs)
+    // Throttle (debounce DEĞİL): bekleyen bir yenileme varsa zamanlayıcı sıfırlanmaz. Aksi hâlde olaylar
+    // aralıksız geldiğinde (40 oyuncu sürekli cevaplıyor) yenileme hiç tetiklenmez, ancak herkes durunca görünür.
+    if (debounceZamani !== undefined) return
+    debounceZamani = setTimeout(() => {
+      debounceZamani = undefined
+      void yenile()
+    }, typeof a.debounceMs === 'function' ? a.debounceMs(sonVeri) : a.debounceMs)
   }
 
   const baglan = (): void => {
